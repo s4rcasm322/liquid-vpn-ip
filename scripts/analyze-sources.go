@@ -24,13 +24,13 @@ type dataset struct {
 type metrics struct {
 	Name string
 
-	GeoIPRaw            int
-	GeoIPUnique         int
-	GeoIPIncremental    int
-	GeoIPExclusive      int
-	GeoIPCategories     int
-	GeoIPNewCategories  int
-	GeoIPExclusiveCats  int
+	GeoIPRaw           int
+	GeoIPUnique        int
+	GeoIPIncremental   int
+	GeoIPExclusive     int
+	GeoIPCategories    int
+	GeoIPNewCategories int
+	GeoIPExclusiveCats int
 
 	GeoSiteRaw           int
 	GeoSiteUnique        int
