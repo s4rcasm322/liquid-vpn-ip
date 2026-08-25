@@ -26,8 +26,10 @@ jobs:
           cd /tmp/v2fly-geoip
           go build -o "$RUNNER_TEMP/geoip" .
       - name: Build merged geoip.dat
-        run: |-
-          mkdir -p output "$RUNNER_TEMP/geoip" -c config/geoip.json
+        run: |
+          mkdir -p output
+          echo "Building merged GeoIP database..."
+          "$RUNNER_TEMP/geoip" -c ./config/geoip.json
       - name: Generate checksum
         run: |-
           cd output
