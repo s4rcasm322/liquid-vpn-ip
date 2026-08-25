@@ -3,16 +3,14 @@
 Aggregated GeoIP and GeoSite databases for V2Ray/Xray-compatible routing.
 
 This repository automatically builds combined `geoip.dat` and `geosite.dat`
-databases from multiple upstream sources.
+files from multiple upstream projects.
 
-Matching categories from different sources are merged together, while exact
-duplicate entries are removed.
+Matching GeoSite categories are merged case-insensitively, category names are
+normalized to uppercase, and exact duplicate rules are removed.
 
 ## Downloads
 
 ### GeoIP
-
-Latest database:
 
 ```text
 https://github.com/s4rcasm322/liquid-vpn-rules/releases/latest/download/geoip.dat
@@ -26,8 +24,6 @@ https://github.com/s4rcasm322/liquid-vpn-rules/releases/latest/download/geoip.da
 
 ### GeoSite
 
-Latest database:
-
 ```text
 https://github.com/s4rcasm322/liquid-vpn-rules/releases/latest/download/geosite.dat
 ```
@@ -38,145 +34,158 @@ SHA256:
 https://github.com/s4rcasm322/liquid-vpn-rules/releases/latest/download/geosite.dat.sha256sum
 ```
 
-## Sources
+## Upstream sources
 
-### GeoIP
-
-The resulting `geoip.dat` currently includes data from:
+Both GeoIP and GeoSite data are currently taken from:
 
 - https://github.com/Loyalsoldier/v2ray-rules-dat
 - https://github.com/jameszeroX/zkeen-ip
-
-### GeoSite
-
-The resulting `geosite.dat` currently includes data from:
-
-- https://github.com/Loyalsoldier/v2ray-rules-dat
 - https://github.com/jameszeroX/zkeen-domains
+- https://github.com/runetfreedom/russia-v2ray-rules-dat
+- https://github.com/Chocolate4U/Iran-v2ray-rules
+- https://github.com/MetaCubeX/meta-rules-dat
 
-Additional sources may be added in the future.
-
-## How merging works
+## Merge behavior
 
 ### GeoIP
 
-Upstream GeoIP databases are aggregated into a single V2Ray/Xray-compatible
-`geoip.dat`.
-
-Categories from the upstream databases are preserved and combined during the
-build process.
+All configured V2Ray/Xray-compatible GeoIP DAT files are aggregated with the
+V2Fly GeoIP compiler into a single `geoip.dat`.
 
 ### GeoSite
 
-GeoSite databases are parsed as V2Ray/Xray GeoSite protobuf data.
+All configured GeoSite DAT files are decoded as V2Ray/Xray protobuf data.
 
-Categories with the same name are merged into a single category.
-
-For example:
+Category names are compared case-insensitively:
 
 ```text
-Loyalsoldier: youtube ─┐
-                       ├──> youtube
-ZKeen:        youtube ─┘
+TELEGRAM
+telegram
+TelEgRaM
 ```
 
-Exact duplicate rules inside matching categories are automatically removed.
-
-Different rule types are preserved.
-
-For example:
+are treated as the same category and stored as:
 
 ```text
-domain:example.com
-full:example.com
+TELEGRAM
 ```
 
-are considered different rules and both are retained.
+Exact duplicate domain rules are removed. Different domain matching types and
+attributes remain distinct.
 
-Rule attributes are preserved as well.
+## Source contribution analysis
+
+Every successful release also contains:
+
+```text
+source-analysis.md
+```
+
+The report shows, separately for GeoIP and GeoSite:
+
+- raw rule count from each source;
+- unique rules inside each source;
+- rules added compared with all sources listed before it;
+- rules found exclusively in that source;
+- total categories;
+- newly introduced categories;
+- categories exclusive to that source.
+
+The configured source order is:
+
+```text
+Loyalsoldier
+ZKeen
+RunetFreedom
+Chocolate4U
+MetaCubeX
+```
+
+This means `New vs previous sources` directly shows how much each additional
+source expands the aggregate after the sources above it.
+
+`Exclusive` is order-independent and means the exact rule exists in only one
+of the configured upstream sources.
+
+## Validation
+
+A release is published only after required GeoIP and GeoSite categories have
+been found and verified to be non-empty.
+
+Examples include:
+
+```text
+geosite:TELEGRAM
+geosite:YOUTUBE
+geosite:OPENAI
+geosite:2GIS
+
+geoip:TELEGRAM
+geoip:CLOUDFLARE
+geoip:UA
+```
+
+If a required category disappears, the workflow fails and the previous
+successful release remains `latest`.
+
+## Update policy
+
+GitHub Actions checks upstream files every three days.
+
+The exact downloaded upstream DAT files are fingerprinted with SHA256 and
+compared with the fingerprint stored in the latest release.
+
+If none of the upstream files changed:
+
+```text
+no merge
+no validation build
+no new release
+```
+
+If at least one upstream DAT changed, the repository runs the full analysis,
+merge and validation pipeline.
 
 ## Release contents
 
-Each release contains:
+A successful release contains:
 
 ```text
 geoip.dat
 geoip.dat.sha256sum
 geosite.dat
 geosite.dat.sha256sum
+sources.sha256
+source-analysis.md
 ```
 
-The latest release is always available through the permanent
-`releases/latest/download/...` URLs shown above.
+## Compatibility
 
-## Usage
+The generated files use standard V2Ray/Xray-compatible GeoIP and GeoSite DAT
+formats and are intended for compatible clients such as Xray/V2Ray-based
+applications.
 
-The generated files are intended for applications compatible with the
-V2Ray/Xray GeoIP and GeoSite DAT formats.
+Exact configuration syntax depends on the client.
 
-Example routing categories:
+## Build tools
 
-```text
-geosite:TELEGRAM
-geosite:YOUTUBE
-
-geoip:TELEGRAM
-geoip:CLOUDFLARE
-```
-
-The exact configuration syntax depends on the client or application using
-the databases.
-
-## Build process
-
-The databases are built using GitHub Actions.
-
-### GeoIP
-
-GeoIP aggregation is performed using:
+GeoIP aggregation:
 
 - https://github.com/v2fly/geoip
 
-### GeoSite
-
-GeoSite databases are decoded, merged and encoded using the protobuf
-definitions from:
+GeoSite protobuf definitions:
 
 - https://github.com/v2fly/v2ray-core
 
-The custom merger used by this repository is located at:
+Custom tools:
 
 ```text
 scripts/merge-geosite.go
+scripts/validate-dat.go
+scripts/analyze-sources.go
 ```
-
-## Updates
-
-New databases are generated through GitHub Actions.
-
-Each successful build creates a new GitHub Release with a version in the
-following format:
-
-```text
-YYYY.MM.DD-N
-```
-
-For example:
-
-```text
-2026.08.25-1
-2026.08.25-2
-2026.08.26-1
-```
-
-Applications and update scripts should normally use the permanent
-`releases/latest/download/...` URLs instead of a specific release version.
 
 ## Integrity verification
-
-SHA256 checksum files are published alongside both databases.
-
-Example verification on Linux:
 
 ```bash
 sha256sum -c geoip.dat.sha256sum
@@ -186,10 +195,7 @@ sha256sum -c geosite.dat.sha256sum
 ## Purpose
 
 This repository is maintained for non-commercial, technical and educational
-use.
-
-Its purpose is to provide convenient aggregated routing databases for
-personal VPN and proxy configurations.
+use, primarily for personal VPN and proxy routing configurations.
 
 ## Licensing and third-party data
 
@@ -197,21 +203,14 @@ This repository does not claim ownership of third-party GeoIP or GeoSite
 datasets.
 
 All third-party data remains subject to the licenses, terms and usage
-restrictions of the respective upstream projects.
+restrictions of its respective upstream project.
 
-Please refer to each upstream repository for its current licensing and usage
-conditions:
-
-- https://github.com/Loyalsoldier/v2ray-rules-dat
-- https://github.com/jameszeroX/zkeen-ip
-- https://github.com/jameszeroX/zkeen-domains
-- https://github.com/v2fly/geoip
-- https://github.com/v2fly/v2ray-core
+Please review the current terms of every upstream project before redistributing
+or using the generated databases.
 
 ## Disclaimer
 
 The generated databases are provided as-is.
 
-Upstream projects may change their data, categories, formats or availability
-at any time. A successful build does not guarantee that every routing category
-is present in every release.
+Upstream projects may change their data, categories, formats, licenses or
+availability at any time.

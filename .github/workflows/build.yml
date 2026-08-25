@@ -3,8 +3,7 @@ name: Build VPN Rules
 on:
   workflow_dispatch:
 
-  # GitHub cron не умеет "ровно каждые 72 часа".
-  # Этот вариант запускает workflow 3, 6, 9, 12... числа каждого месяца.
+  # Runs on the 3rd, 6th, 9th, 12th... day of each month.
   schedule:
     - cron: "17 3 */3 * *"
 
@@ -13,14 +12,10 @@ permissions:
 
 jobs:
   build:
-    name: Check, Build and Validate VPN Rules
+    name: Check, Analyze, Build and Validate VPN Rules
     runs-on: ubuntu-latest
 
     steps:
-      #
-      # Checkout
-      #
-
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -30,10 +25,6 @@ jobs:
           go-version: "1.25"
           cache: true
 
-      #
-      # Prepare
-      #
-
       - name: Prepare directories
         run: |
           mkdir -p output
@@ -41,98 +32,138 @@ jobs:
           mkdir -p previous
 
       #
-      # Download all upstream databases
+      # Download every upstream file once.
+      # The exact same downloaded files are then fingerprinted, analyzed and built.
       #
 
       - name: Download upstream sources
         run: |
+          set -euo pipefail
+
+          download() {
+            local url="$1"
+            local output="$2"
+
+            echo "Downloading: $output"
+
+            curl \
+              --fail \
+              --location \
+              --retry 3 \
+              --retry-delay 5 \
+              --connect-timeout 30 \
+              --output "$output" \
+              "$url"
+
+            test -s "$output"
+          }
+
           echo "========================================"
-          echo "Downloading GeoIP sources"
+          echo "Loyalsoldier"
           echo "========================================"
 
-          curl \
-            --fail \
-            --location \
-            --retry 3 \
-            --retry-delay 5 \
-            --output sources/loyalsoldier-geoip.dat \
-            https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat
+          download \
+            "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" \
+            "sources/loyalsoldier-geoip.dat"
 
-          curl \
-            --fail \
-            --location \
-            --retry 3 \
-            --retry-delay 5 \
-            --output sources/zkeen-geoip.dat \
-            https://github.com/jameszeroX/zkeen-ip/releases/latest/download/zkeenip.dat
+          download \
+            "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" \
+            "sources/loyalsoldier-geosite.dat"
 
           echo
           echo "========================================"
-          echo "Downloading GeoSite sources"
+          echo "ZKeen"
           echo "========================================"
 
-          curl \
-            --fail \
-            --location \
-            --retry 3 \
-            --retry-delay 5 \
-            --output sources/loyalsoldier-geosite.dat \
-            https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat
+          download \
+            "https://github.com/jameszeroX/zkeen-ip/releases/latest/download/zkeenip.dat" \
+            "sources/zkeen-geoip.dat"
 
-          curl \
-            --fail \
-            --location \
-            --retry 3 \
-            --retry-delay 5 \
-            --output sources/zkeen-geosite.dat \
-            https://github.com/jameszeroX/zkeen-domains/releases/latest/download/zkeen.dat
+          download \
+            "https://github.com/jameszeroX/zkeen-domains/releases/latest/download/zkeen.dat" \
+            "sources/zkeen-geosite.dat"
+
+          echo
+          echo "========================================"
+          echo "RunetFreedom"
+          echo "========================================"
+
+          download \
+            "https://raw.githubusercontent.com/runetfreedom/russia-v2ray-rules-dat/release/geoip.dat" \
+            "sources/runetfreedom-geoip.dat"
+
+          download \
+            "https://raw.githubusercontent.com/runetfreedom/russia-v2ray-rules-dat/release/geosite.dat" \
+            "sources/runetfreedom-geosite.dat"
+
+          echo
+          echo "========================================"
+          echo "Chocolate4U"
+          echo "========================================"
+
+          download \
+            "https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release/geoip.dat" \
+            "sources/chocolate4u-geoip.dat"
+
+          download \
+            "https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release/geosite.dat" \
+            "sources/chocolate4u-geosite.dat"
+
+          echo
+          echo "========================================"
+          echo "MetaCubeX"
+          echo "========================================"
+
+          download \
+            "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.dat" \
+            "sources/metacubex-geoip.dat"
+
+          download \
+            "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat" \
+            "sources/metacubex-geosite.dat"
 
           echo
           echo "Downloaded upstream files:"
           ls -lh sources/
 
-          test -s sources/loyalsoldier-geoip.dat
-          test -s sources/zkeen-geoip.dat
-          test -s sources/loyalsoldier-geosite.dat
-          test -s sources/zkeen-geosite.dat
-
-      #
-      # Upstream fingerprint
-      #
-
       - name: Generate upstream fingerprint
         run: |
           sha256sum \
             sources/loyalsoldier-geoip.dat \
-            sources/zkeen-geoip.dat \
             sources/loyalsoldier-geosite.dat \
+            sources/zkeen-geoip.dat \
             sources/zkeen-geosite.dat \
+            sources/runetfreedom-geoip.dat \
+            sources/runetfreedom-geosite.dat \
+            sources/chocolate4u-geoip.dat \
+            sources/chocolate4u-geosite.dat \
+            sources/metacubex-geoip.dat \
+            sources/metacubex-geosite.dat \
             > sources.sha256
 
           echo "Current upstream fingerprint:"
           echo
           cat sources.sha256
 
-      #
-      # Compare with latest successful release
-      #
-
       - name: Check whether upstream sources changed
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+
           echo "Checking latest release..."
           echo
 
-          LATEST_TAG=$(gh release list \
-            --limit 1 \
-            --json tagName \
-            --jq '.[0].tagName // empty')
+          LATEST_TAG=$(
+            gh release list \
+              --limit 1 \
+              --json tagName \
+              --jq '.[0].tagName // empty'
+          )
 
           if [ -z "$LATEST_TAG" ]; then
             echo "No previous release found."
             echo "A build is required."
-
             echo "SOURCES_CHANGED=true" >> "$GITHUB_ENV"
             exit 0
           fi
@@ -147,7 +178,6 @@ jobs:
             echo
             echo "The latest release does not contain sources.sha256."
             echo "A build is required."
-
             echo "SOURCES_CHANGED=true" >> "$GITHUB_ENV"
             exit 0
           fi
@@ -155,16 +185,12 @@ jobs:
           echo
           echo "Previous upstream fingerprint:"
           echo
-
           cat previous/sources.sha256
 
           echo
           echo "Comparing fingerprints..."
 
-          if cmp -s \
-            sources.sha256 \
-            previous/sources.sha256; then
-
+          if cmp -s sources.sha256 previous/sources.sha256; then
             echo
             echo "========================================"
             echo "No upstream changes detected."
@@ -176,34 +202,25 @@ jobs:
             echo
             echo "========================================"
             echo "Upstream sources changed."
-            echo "Build will continue."
+            echo "Analysis and build will continue."
             echo "========================================"
 
             echo "SOURCES_CHANGED=true" >> "$GITHUB_ENV"
 
             echo
             echo "Fingerprint difference:"
-            echo
-
-            diff \
-              previous/sources.sha256 \
-              sources.sha256 \
-              || true
+            diff previous/sources.sha256 sources.sha256 || true
           fi
-
-      #
-      # Nothing changed
-      #
 
       - name: No upstream changes
         if: env.SOURCES_CHANGED == 'false'
         run: |
-          echo "All upstream databases are identical to the latest release."
-          echo "No build is necessary."
-          echo "No new release will be created."
+          echo "All upstream databases are identical to the latest successful release."
+          echo "No merge or release is necessary."
 
       #
-      # Go dependencies
+      # Go dependency and code checks.
+      # go.sum is expected to be committed to the repository.
       #
 
       - name: Verify Go dependencies
@@ -216,14 +233,10 @@ jobs:
           echo "Resolved Go modules:"
           go list -m all
 
-      - name: Ensure Go files are clean
+      - name: Ensure Go dependency files are clean
         if: env.SOURCES_CHANGED == 'true'
         run: |
           git diff --exit-code -- go.mod go.sum
-
-      #
-      # Go quality
-      #
 
       - name: Check Go formatting
         if: env.SOURCES_CHANGED == 'true'
@@ -241,10 +254,12 @@ jobs:
       - name: Run Go vet
         if: env.SOURCES_CHANGED == 'true'
         run: |
-          go vet ./...
+          go vet ./scripts/merge-geosite.go
+          go vet ./scripts/validate-dat.go
+          go vet ./scripts/analyze-sources.go
 
       #
-      # Build repository tools
+      # Build repository tools.
       #
 
       - name: Build GeoSite merger
@@ -265,8 +280,44 @@ jobs:
 
           test -x "$RUNNER_TEMP/validate-dat"
 
+      - name: Build source analyzer
+        if: env.SOURCES_CHANGED == 'true'
+        run: |
+          go build \
+            -o "$RUNNER_TEMP/analyze-sources" \
+            ./scripts/analyze-sources.go
+
+          test -x "$RUNNER_TEMP/analyze-sources"
+
       #
-      # Build GeoIP compiler
+      # Analyze source contribution before merging.
+      #
+
+      - name: Analyze source contribution
+        if: env.SOURCES_CHANGED == 'true'
+        run: |
+          "$RUNNER_TEMP/analyze-sources" \
+            source-analysis.md \
+            "Loyalsoldier" \
+            sources/loyalsoldier-geoip.dat \
+            sources/loyalsoldier-geosite.dat \
+            "ZKeen" \
+            sources/zkeen-geoip.dat \
+            sources/zkeen-geosite.dat \
+            "RunetFreedom" \
+            sources/runetfreedom-geoip.dat \
+            sources/runetfreedom-geosite.dat \
+            "Chocolate4U" \
+            sources/chocolate4u-geoip.dat \
+            sources/chocolate4u-geosite.dat \
+            "MetaCubeX" \
+            sources/metacubex-geoip.dat \
+            sources/metacubex-geosite.dat
+
+          test -s source-analysis.md
+
+      #
+      # Build a pinned GeoIP compiler.
       #
 
       - name: Clone v2fly GeoIP compiler
@@ -274,6 +325,7 @@ jobs:
         run: |
           git clone \
             --depth=1 \
+            --branch "202608050239" \
             https://github.com/v2fly/geoip.git \
             "$RUNNER_TEMP/v2fly-geoip"
 
@@ -289,7 +341,7 @@ jobs:
           test -x "$RUNNER_TEMP/geoip"
 
       #
-      # Build GeoIP
+      # Merge GeoIP.
       #
 
       - name: Build merged geoip.dat
@@ -307,7 +359,7 @@ jobs:
           ls -lh output/geoip.dat
 
       #
-      # Build GeoSite
+      # Merge GeoSite.
       #
 
       - name: Build merged geosite.dat
@@ -319,7 +371,10 @@ jobs:
           "$RUNNER_TEMP/merge-geosite" \
             output/geosite.dat \
             sources/loyalsoldier-geosite.dat \
-            sources/zkeen-geosite.dat
+            sources/zkeen-geosite.dat \
+            sources/runetfreedom-geosite.dat \
+            sources/chocolate4u-geosite.dat \
+            sources/metacubex-geosite.dat
 
           test -s output/geosite.dat
 
@@ -328,7 +383,7 @@ jobs:
           ls -lh output/geosite.dat
 
       #
-      # Validate required GeoSite categories
+      # Required categories.
       #
 
       - name: Validate required GeoSite categories
@@ -376,10 +431,6 @@ jobs:
             "FACEBOOK-DEV" \
             "2GIS"
 
-      #
-      # Validate required GeoIP categories
-      #
-
       - name: Validate required GeoIP categories
         if: env.SOURCES_CHANGED == 'true'
         run: |
@@ -398,7 +449,7 @@ jobs:
             "CLOUDFRONT"
 
       #
-      # Checksums
+      # Output checksums.
       #
 
       - name: Generate output checksums
@@ -406,35 +457,31 @@ jobs:
         run: |
           cd output
 
-          sha256sum geoip.dat \
-            > geoip.dat.sha256sum
-
-          sha256sum geosite.dat \
-            > geosite.dat.sha256sum
+          sha256sum geoip.dat > geoip.dat.sha256sum
+          sha256sum geosite.dat > geosite.dat.sha256sum
 
       - name: Show generated files
         if: env.SOURCES_CHANGED == 'true'
         run: |
           echo "Generated files:"
           echo
-
           ls -lh output/
 
           echo
           echo "Output SHA256:"
-          echo
-
           cat output/geoip.dat.sha256sum
           cat output/geosite.dat.sha256sum
 
           echo
           echo "Upstream fingerprint:"
-          echo
-
           cat sources.sha256
 
+          echo
+          echo "Source analysis:"
+          cat source-analysis.md
+
       #
-      # Release tag
+      # Release.
       #
 
       - name: Generate release tag
@@ -464,14 +511,8 @@ jobs:
 
           RELEASE_TAG="${DATE}-${NUMBER}"
 
-          echo "RELEASE_TAG=${RELEASE_TAG}" \
-            >> "$GITHUB_ENV"
-
+          echo "RELEASE_TAG=${RELEASE_TAG}" >> "$GITHUB_ENV"
           echo "Release tag: ${RELEASE_TAG}"
-
-      #
-      # Create release
-      #
 
       - name: Create GitHub Release
         if: env.SOURCES_CHANGED == 'true'
@@ -484,21 +525,23 @@ jobs:
             output/geosite.dat \
             output/geosite.dat.sha256sum \
             sources.sha256 \
+            source-analysis.md \
             --title "Liquid VPN Rules $RELEASE_TAG" \
             --latest \
             --notes "Automated merged VPN routing databases.
 
-          GeoIP sources:
+          Sources:
           - Loyalsoldier/v2ray-rules-dat
-          - jameszeroX/zkeen-ip
-
-          GeoSite sources:
-          - Loyalsoldier/v2ray-rules-dat
-          - jameszeroX/zkeen-domains
+          - jameszeroX/zkeen-ip + zkeen-domains
+          - runetfreedom/russia-v2ray-rules-dat
+          - Chocolate4U/Iran-v2ray-rules
+          - MetaCubeX/meta-rules-dat
 
           Matching GeoSite categories are merged case-insensitively.
           Category names are normalized to uppercase.
-          Exact duplicate GeoSite rules are automatically removed.
-          Required GeoIP and GeoSite categories are validated before every release.
+          Exact duplicate GeoSite rules are removed.
+          Required GeoIP and GeoSite categories are validated before publishing.
 
-          This release was created because at least one upstream database changed."
+          source-analysis.md contains a per-source contribution report.
+
+          This release was created because at least one upstream DAT changed."

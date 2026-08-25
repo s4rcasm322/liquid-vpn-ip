@@ -13,6 +13,27 @@
       "args": {
         "uri": "./sources/zkeen-geoip.dat"
       }
+    },
+    {
+      "type": "v2rayGeoIPDat",
+      "action": "add",
+      "args": {
+        "uri": "./sources/runetfreedom-geoip.dat"
+      }
+    },
+    {
+      "type": "v2rayGeoIPDat",
+      "action": "add",
+      "args": {
+        "uri": "./sources/chocolate4u-geoip.dat"
+      }
+    },
+    {
+      "type": "v2rayGeoIPDat",
+      "action": "add",
+      "args": {
+        "uri": "./sources/metacubex-geoip.dat"
+      }
     }
   ],
   "output": [
