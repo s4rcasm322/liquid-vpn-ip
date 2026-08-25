@@ -1,54 +1,243 @@
-name: Build GeoIP
+name: Build VPN Rules
 
 on:
   workflow_dispatch:
-    
+
 permissions:
   contents: write
 
 jobs:
   build:
-    name: Build merged geoip.dat
+    name: Build GeoIP and GeoSite
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: stable
-      - name: Clone v2fly/geoip
-        run: |-
-          git clone --depth=1 https://github.com/v2fly/geoip.git /tmp/v2fly-geoip
-      - name: Build geoip compiler
-        run: |-
-          cd /tmp/v2fly-geoip
-          go build -o "$RUNNER_TEMP/geoip" .
+          go-version: "1.25"
+          cache: false
+
+      #
+      # Prepare
+      #
+
+      - name: Prepare directories
+        run: |
+          mkdir -p output
+          mkdir -p sources
+
+      #
+      # GeoIP
+      #
+
+      - name: Clone v2fly GeoIP compiler
+        run: |
+          git clone \
+            --depth=1 \
+            https://github.com/v2fly/geoip.git \
+            "$RUNNER_TEMP/v2fly-geoip"
+
+      - name: Build GeoIP compiler
+        run: |
+          cd "$RUNNER_TEMP/v2fly-geoip"
+
+          go build \
+            -o "$RUNNER_TEMP/geoip" \
+            .
+
       - name: Build merged geoip.dat
-        run: |-
-          mkdir -p output "$RUNNER_TEMP/geoip" -c config/geoip.json
-      - name: Generate checksum
-        run: |-
+        run: |
+          echo "Building merged GeoIP database..."
+
+          "$RUNNER_TEMP/geoip" \
+            -c ./config/geoip.json
+
+          test -s output/geoip.dat
+
+          echo
+          echo "GeoIP database successfully built:"
+          ls -lh output/geoip.dat
+
+      #
+      # GeoSite sources
+      #
+
+      - name: Download GeoSite sources
+        run: |
+          echo "Downloading Loyalsoldier geosite.dat..."
+
+          curl \
+            --fail \
+            --location \
+            --retry 3 \
+            --retry-delay 5 \
+            --output sources/loyalsoldier-geosite.dat \
+            https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat
+
+          echo
+          echo "Downloading ZKeen zkeen.dat..."
+
+          curl \
+            --fail \
+            --location \
+            --retry 3 \
+            --retry-delay 5 \
+            --output sources/zkeen-geosite.dat \
+            https://github.com/jameszeroX/zkeen-domains/releases/latest/download/zkeen.dat
+
+          echo
+          echo "Downloaded GeoSite sources:"
+          ls -lh sources/
+
+          test -s sources/loyalsoldier-geosite.dat
+          test -s sources/zkeen-geosite.dat
+
+      #
+      # GeoSite merger
+      #
+
+      - name: Resolve Go dependencies
+        run: |
+          go mod tidy
+
+          echo
+          echo "Resolved Go modules:"
+          go list -m all
+
+      - name: Build GeoSite merger
+        run: |
+          go build \
+            -o "$RUNNER_TEMP/merge-geosite" \
+            ./scripts/merge-geosite.go
+
+          test -x "$RUNNER_TEMP/merge-geosite"
+
+      - name: Build merged geosite.dat
+        run: |
+          echo "Merging GeoSite databases..."
+          echo
+
+          "$RUNNER_TEMP/merge-geosite" \
+            output/geosite.dat \
+            sources/loyalsoldier-geosite.dat \
+            sources/zkeen-geosite.dat
+
+          test -s output/geosite.dat
+
+          echo
+          echo "GeoSite database successfully built:"
+          ls -lh output/geosite.dat
+
+      #
+      # Validation
+      #
+
+      - name: Validate GeoSite database
+        run: |
+          echo "Validating merged geosite.dat..."
+          echo
+
+          "$RUNNER_TEMP/merge-geosite" \
+            "$RUNNER_TEMP/geosite-validation.dat" \
+            output/geosite.dat \
+            output/geosite.dat
+
+          test -s "$RUNNER_TEMP/geosite-validation.dat"
+
+          echo
+          echo "GeoSite protobuf validation passed."
+
+      #
+      # Checksums
+      #
+
+      - name: Generate checksums
+        run: |
           cd output
-          sha256sum geoip.dat > geoip.dat.sha256sum
+
+          sha256sum geoip.dat \
+            > geoip.dat.sha256sum
+
+          sha256sum geosite.dat \
+            > geosite.dat.sha256sum
+
       - name: Show generated files
-        run: |-
+        run: |
+          echo "Generated files:"
+          echo
+
           ls -lh output/
-          sha256sum output/geoip.dat
+
+          echo
+          echo "SHA256:"
+          echo
+
+          cat output/geoip.dat.sha256sum
+          cat output/geosite.dat.sha256sum
+
+      #
+      # Release tag
+      #
+
       - name: Generate release tag
-        run: |-
-          echo "RELEASE_TAG=$(date -u +'%Y%m%d%H%M%S')" >> "$GITHUB_ENV"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DATE=$(date -u +'%Y.%m.%d')
+
+          LAST_NUMBER=$(
+            gh release list \
+              --limit 100 \
+              --json tagName \
+              --jq ".[].tagName" |
+            grep "^${DATE}-" |
+            sed "s/^${DATE}-//" |
+            grep -E '^[0-9]+$' |
+            sort -n |
+            tail -1 || true
+          )
+
+          if [ -z "$LAST_NUMBER" ]; then
+            NUMBER=1
+          else
+            NUMBER=$((LAST_NUMBER + 1))
+          fi
+
+          RELEASE_TAG="${DATE}-${NUMBER}"
+
+          echo "RELEASE_TAG=${RELEASE_TAG}" \
+            >> "$GITHUB_ENV"
+
+          echo "Release tag: ${RELEASE_TAG}"
+
+      #
+      # Release
+      #
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |-
+        run: |
           gh release create "$RELEASE_TAG" \
             output/geoip.dat \
             output/geoip.dat.sha256sum \
-            --title "GeoIP $RELEASE_TAG" \
-            --notes "Automated merged GeoIP database.
-            
-          Sources:
+            output/geosite.dat \
+            output/geosite.dat.sha256sum \
+            --title "Liquid VPN Rules $RELEASE_TAG" \
+            --latest \
+            --notes "Automated merged VPN routing databases.
+
+          GeoIP sources:
           - Loyalsoldier/v2ray-rules-dat
-          - jameszeroX/zkeen-ip"
+          - jameszeroX/zkeen-ip
+
+          GeoSite sources:
+          - Loyalsoldier/v2ray-rules-dat
+          - jameszeroX/zkeen-domains
+
+          Matching GeoSite categories are merged under the same category name.
+          Exact duplicate GeoSite rules are automatically removed."

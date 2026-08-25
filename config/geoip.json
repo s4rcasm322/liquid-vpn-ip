@@ -19,7 +19,10 @@
     {
       "type": "v2rayGeoIPDat",
       "action": "output",
-      "args": { "outputDir": "./output", "outputName": "geoip.dat" }
+      "args": {
+        "outputDir": "./output",
+        "outputName": "geoip.dat"
+      }
     }
   ]
 }
