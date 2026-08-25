@@ -27,13 +27,6 @@
       "args": {
         "uri": "./sources/chocolate4u-geoip.dat"
       }
-    },
-    {
-      "type": "v2rayGeoIPDat",
-      "action": "add",
-      "args": {
-        "uri": "./sources/metacubex-geoip.dat"
-      }
     }
   ],
   "output": [

@@ -31,11 +31,6 @@ jobs:
           mkdir -p sources
           mkdir -p previous
 
-      #
-      # Download every upstream file once.
-      # The exact same downloaded files are then fingerprinted, analyzed and built.
-      #
-
       - name: Download upstream sources
         run: |
           set -euo pipefail
@@ -111,12 +106,8 @@ jobs:
 
           echo
           echo "========================================"
-          echo "MetaCubeX"
+          echo "MetaCubeX GeoSite only"
           echo "========================================"
-
-          download \
-            "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.dat" \
-            "sources/metacubex-geoip.dat"
 
           download \
             "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat" \
@@ -137,7 +128,6 @@ jobs:
             sources/runetfreedom-geosite.dat \
             sources/chocolate4u-geoip.dat \
             sources/chocolate4u-geosite.dat \
-            sources/metacubex-geoip.dat \
             sources/metacubex-geosite.dat \
             > sources.sha256
 
@@ -218,11 +208,6 @@ jobs:
           echo "All upstream databases are identical to the latest successful release."
           echo "No merge or release is necessary."
 
-      #
-      # Go dependency and code checks.
-      # go.sum is expected to be committed to the repository.
-      #
-
       - name: Verify Go dependencies
         if: env.SOURCES_CHANGED == 'true'
         run: |
@@ -258,10 +243,6 @@ jobs:
           go vet ./scripts/validate-dat.go
           go vet ./scripts/analyze-sources.go
 
-      #
-      # Build repository tools.
-      #
-
       - name: Build GeoSite merger
         if: env.SOURCES_CHANGED == 'true'
         run: |
@@ -289,10 +270,6 @@ jobs:
 
           test -x "$RUNNER_TEMP/analyze-sources"
 
-      #
-      # Analyze source contribution before merging.
-      #
-
       - name: Analyze source contribution
         if: env.SOURCES_CHANGED == 'true'
         run: |
@@ -309,16 +286,32 @@ jobs:
             sources/runetfreedom-geosite.dat \
             "Chocolate4U" \
             sources/chocolate4u-geoip.dat \
-            sources/chocolate4u-geosite.dat \
-            "MetaCubeX" \
-            sources/metacubex-geoip.dat \
-            sources/metacubex-geosite.dat
+            sources/chocolate4u-geosite.dat
 
           test -s source-analysis.md
 
-      #
-      # Build a pinned GeoIP compiler.
-      #
+      - name: Analyze MetaCubeX GeoSite contribution
+        if: env.SOURCES_CHANGED == 'true'
+        run: |
+          "$RUNNER_TEMP/analyze-sources" \
+            metacubex-analysis.md \
+            "Loyalsoldier" \
+            sources/loyalsoldier-geoip.dat \
+            sources/loyalsoldier-geosite.dat \
+            "ZKeen" \
+            sources/zkeen-geoip.dat \
+            sources/zkeen-geosite.dat \
+            "RunetFreedom" \
+            sources/runetfreedom-geoip.dat \
+            sources/runetfreedom-geosite.dat \
+            "Chocolate4U" \
+            sources/chocolate4u-geoip.dat \
+            sources/chocolate4u-geosite.dat \
+            "MetaCubeX-GeoSite" \
+            sources/loyalsoldier-geoip.dat \
+            sources/metacubex-geosite.dat
+
+          test -s metacubex-analysis.md
 
       - name: Clone v2fly GeoIP compiler
         if: env.SOURCES_CHANGED == 'true'
@@ -340,10 +333,6 @@ jobs:
 
           test -x "$RUNNER_TEMP/geoip"
 
-      #
-      # Merge GeoIP.
-      #
-
       - name: Build merged geoip.dat
         if: env.SOURCES_CHANGED == 'true'
         run: |
@@ -357,10 +346,6 @@ jobs:
           echo
           echo "GeoIP database successfully built:"
           ls -lh output/geoip.dat
-
-      #
-      # Merge GeoSite.
-      #
 
       - name: Build merged geosite.dat
         if: env.SOURCES_CHANGED == 'true'
@@ -381,10 +366,6 @@ jobs:
           echo
           echo "GeoSite database successfully built:"
           ls -lh output/geosite.dat
-
-      #
-      # Required categories.
-      #
 
       - name: Validate required GeoSite categories
         if: env.SOURCES_CHANGED == 'true'
@@ -448,10 +429,6 @@ jobs:
             "UA" \
             "CLOUDFRONT"
 
-      #
-      # Output checksums.
-      #
-
       - name: Generate output checksums
         if: env.SOURCES_CHANGED == 'true'
         run: |
@@ -480,9 +457,9 @@ jobs:
           echo "Source analysis:"
           cat source-analysis.md
 
-      #
-      # Release.
-      #
+          echo
+          echo "MetaCubeX GeoSite analysis:"
+          cat metacubex-analysis.md
 
       - name: Generate release tag
         if: env.SOURCES_CHANGED == 'true'
@@ -526,22 +503,28 @@ jobs:
             output/geosite.dat.sha256sum \
             sources.sha256 \
             source-analysis.md \
+            metacubex-analysis.md \
             --title "Liquid VPN Rules $RELEASE_TAG" \
             --latest \
             --notes "Automated merged VPN routing databases.
 
-          Sources:
+          GeoIP sources:
           - Loyalsoldier/v2ray-rules-dat
-          - jameszeroX/zkeen-ip + zkeen-domains
+          - jameszeroX/zkeen-ip
+          - runetfreedom/russia-v2ray-rules-dat
+          - Chocolate4U/Iran-v2ray-rules
+
+          GeoSite sources:
+          - Loyalsoldier/v2ray-rules-dat
+          - jameszeroX/zkeen-domains
           - runetfreedom/russia-v2ray-rules-dat
           - Chocolate4U/Iran-v2ray-rules
           - MetaCubeX/meta-rules-dat
 
+          source-analysis.md contains the main source contribution report.
+          metacubex-analysis.md contains the MetaCubeX GeoSite marginal contribution report.
+
           Matching GeoSite categories are merged case-insensitively.
           Category names are normalized to uppercase.
           Exact duplicate GeoSite rules are removed.
-          Required GeoIP and GeoSite categories are validated before publishing.
-
-          source-analysis.md contains a per-source contribution report.
-
-          This release was created because at least one upstream DAT changed."
+          Required GeoIP and GeoSite categories are validated before publishing."

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	routercommon "github.com/v2fly/v2ray-core/v5/app/router/routercommon"
@@ -16,9 +17,10 @@ type source struct {
 }
 
 type dataset struct {
-	Rules      map[string]struct{}
-	Categories map[string]struct{}
-	RawRules   int
+	Rules           map[string]struct{}
+	Categories      map[string]struct{}
+	RulesByCategory map[string]map[string]struct{}
+	RawRules        int
 }
 
 type metrics struct {
@@ -39,6 +41,11 @@ type metrics struct {
 	GeoSiteCategories    int
 	GeoSiteNewCategories int
 	GeoSiteExclusiveCats int
+}
+
+type categoryGain struct {
+	Category string
+	Count    int
 }
 
 func main() {
@@ -99,6 +106,12 @@ func main() {
 	geositeSeenCategories := make(map[string]struct{})
 
 	var rows []metrics
+	geoipNewCategoryLists := make([][]string, len(sources))
+	geositeNewCategoryLists := make([][]string, len(sources))
+	geoipExclusiveCategoryLists := make([][]string, len(sources))
+	geositeExclusiveCategoryLists := make([][]string, len(sources))
+	geoipTopGains := make([][]categoryGain, len(sources))
+	geositeTopGains := make([][]categoryGain, len(sources))
 
 	for i, src := range sources {
 		row := metrics{
@@ -122,6 +135,15 @@ func main() {
 		}
 
 		rows = append(rows, row)
+
+		geoipNewCategoryLists[i] = sortedDifference(geoipData[i].Categories, geoipSeenCategories)
+		geositeNewCategoryLists[i] = sortedDifference(geositeData[i].Categories, geositeSeenCategories)
+
+		geoipExclusiveCategoryLists[i] = sortedExclusive(geoipData[i].Categories, geoipCategoryOwners)
+		geositeExclusiveCategoryLists[i] = sortedExclusive(geositeData[i].Categories, geositeCategoryOwners)
+
+		geoipTopGains[i] = categoryGains(geoipData[i], geoipSeenRules, 20)
+		geositeTopGains[i] = categoryGains(geositeData[i], geositeSeenRules, 20)
 
 		addAll(geoipSeenRules, geoipData[i].Rules)
 		addAll(geoipSeenCategories, geoipData[i].Categories)
@@ -187,11 +209,29 @@ func main() {
 		)
 	}
 
+	b.WriteString("\n## New categories by source\n\n")
+	writeCategorySection(&b, "GeoIP", sources, geoipNewCategoryLists)
+	writeCategorySection(&b, "GeoSite", sources, geositeNewCategoryLists)
+
+	b.WriteString("\n## Exclusive categories by source\n\n")
+	writeCategorySection(&b, "GeoIP", sources, geoipExclusiveCategoryLists)
+	writeCategorySection(&b, "GeoSite", sources, geositeExclusiveCategoryLists)
+
+	b.WriteString("\n## Top incremental categories\n\n")
+	b.WriteString(
+		"These tables show where each source adds the most exact rules beyond all sources listed before it. " +
+			"Only the top 20 categories with a positive contribution are shown.\n\n",
+	)
+
+	writeGainSection(&b, "GeoIP", sources, geoipTopGains)
+	writeGainSection(&b, "GeoSite", sources, geositeTopGains)
+
 	b.WriteString("\n## How to read this report\n\n")
 	b.WriteString("- **Raw**: every rule physically stored in that upstream file.\n")
 	b.WriteString("- **Unique in source**: duplicates inside that single source removed.\n")
 	b.WriteString("- **New vs previous sources**: rules/categories this source adds after all sources above it in the table. This measures the practical marginal gain in the configured merge order.\n")
 	b.WriteString("- **Exclusive**: rules/categories that exist in exactly one configured source. This metric is independent of source order.\n")
+	b.WriteString("- **Top incremental categories**: categories where a source contributes the most rules not already present in earlier sources.\n")
 	b.WriteString("- A source can have few exclusive rules and still be useful by independently corroborating rules that other sources also contain.\n")
 
 	if err := os.WriteFile(reportPath, []byte(b.String()), 0644); err != nil {
@@ -199,6 +239,47 @@ func main() {
 	}
 
 	fmt.Print(b.String())
+}
+
+func writeCategorySection(b *strings.Builder, dataType string, sources []source, lists [][]string) {
+	fmt.Fprintf(b, "### %s\n\n", dataType)
+
+	for i, src := range sources {
+		fmt.Fprintf(b, "#### %s\n\n", src.Name)
+
+		if len(lists[i]) == 0 {
+			b.WriteString("_None._\n\n")
+			continue
+		}
+
+		for _, category := range lists[i] {
+			fmt.Fprintf(b, "- `%s`\n", category)
+		}
+
+		b.WriteString("\n")
+	}
+}
+
+func writeGainSection(b *strings.Builder, dataType string, sources []source, gains [][]categoryGain) {
+	fmt.Fprintf(b, "### %s\n\n", dataType)
+
+	for i, src := range sources {
+		fmt.Fprintf(b, "#### %s\n\n", src.Name)
+
+		if len(gains[i]) == 0 {
+			b.WriteString("_No incremental rules._\n\n")
+			continue
+		}
+
+		b.WriteString("| Category | New rules |\n")
+		b.WriteString("|---|---:|\n")
+
+		for _, gain := range gains[i] {
+			fmt.Fprintf(b, "| `%s` | %d |\n", gain.Category, gain.Count)
+		}
+
+		b.WriteString("\n")
+	}
 }
 
 func loadGeoSite(path string) (dataset, error) {
@@ -214,8 +295,9 @@ func loadGeoSite(path string) (dataset, error) {
 	}
 
 	out := dataset{
-		Rules:      make(map[string]struct{}),
-		Categories: make(map[string]struct{}),
+		Rules:           make(map[string]struct{}),
+		Categories:      make(map[string]struct{}),
+		RulesByCategory: make(map[string]map[string]struct{}),
 	}
 
 	for _, entry := range list.Entry {
@@ -229,6 +311,10 @@ func loadGeoSite(path string) (dataset, error) {
 		}
 
 		out.Categories[category] = struct{}{}
+
+		if _, exists := out.RulesByCategory[category]; !exists {
+			out.RulesByCategory[category] = make(map[string]struct{})
+		}
 
 		for _, rule := range entry.Domain {
 			if rule == nil {
@@ -244,7 +330,10 @@ func loadGeoSite(path string) (dataset, error) {
 			}
 
 			out.RawRules++
-			out.Rules[category+"\x00"+string(raw)] = struct{}{}
+
+			key := category + "\x00" + string(raw)
+			out.Rules[key] = struct{}{}
+			out.RulesByCategory[category][key] = struct{}{}
 		}
 	}
 
@@ -264,8 +353,9 @@ func loadGeoIP(path string) (dataset, error) {
 	}
 
 	out := dataset{
-		Rules:      make(map[string]struct{}),
-		Categories: make(map[string]struct{}),
+		Rules:           make(map[string]struct{}),
+		Categories:      make(map[string]struct{}),
+		RulesByCategory: make(map[string]map[string]struct{}),
 	}
 
 	for _, entry := range list.Entry {
@@ -279,6 +369,10 @@ func loadGeoIP(path string) (dataset, error) {
 		}
 
 		out.Categories[category] = struct{}{}
+
+		if _, exists := out.RulesByCategory[category]; !exists {
+			out.RulesByCategory[category] = make(map[string]struct{})
+		}
 
 		inverse := "0"
 		if entry.InverseMatch {
@@ -299,7 +393,10 @@ func loadGeoIP(path string) (dataset, error) {
 			}
 
 			out.RawRules++
-			out.Rules[category+"\x00"+inverse+"\x00"+string(raw)] = struct{}{}
+
+			key := category + "\x00" + inverse + "\x00" + string(raw)
+			out.Rules[key] = struct{}{}
+			out.RulesByCategory[category][key] = struct{}{}
 		}
 	}
 
@@ -358,6 +455,67 @@ func exclusiveCount(current map[string]struct{}, owners map[string]int) int {
 	}
 
 	return count
+}
+
+func sortedDifference(current map[string]struct{}, seen map[string]struct{}) []string {
+	var out []string
+
+	for key := range current {
+		if _, exists := seen[key]; !exists {
+			out = append(out, key)
+		}
+	}
+
+	sort.Strings(out)
+	return out
+}
+
+func sortedExclusive(current map[string]struct{}, owners map[string]int) []string {
+	var out []string
+
+	for key := range current {
+		if owners[key] == 1 {
+			out = append(out, key)
+		}
+	}
+
+	sort.Strings(out)
+	return out
+}
+
+func categoryGains(current dataset, seen map[string]struct{}, limit int) []categoryGain {
+	var gains []categoryGain
+
+	for category, rules := range current.RulesByCategory {
+		count := 0
+
+		for key := range rules {
+			if _, exists := seen[key]; !exists {
+				count++
+			}
+		}
+
+		if count > 0 {
+			gains = append(gains, categoryGain{
+				Category: category,
+				Count:    count,
+			})
+		}
+	}
+
+	sort.Slice(gains, func(i, j int) bool {
+		if gains[i].Count != gains[j].Count {
+			return gains[i].Count > gains[j].Count
+		}
+
+		return gains[i].Category < gains[j].Category
+	})
+
+	if limit > 0 && len(gains) > limit {
+		gains = gains[:limit]
+	}
+
+	return gains
 }
 
 func addAll(dst map[string]struct{}, src map[string]struct{}) {

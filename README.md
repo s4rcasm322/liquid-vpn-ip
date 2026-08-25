@@ -2,8 +2,8 @@
 
 Aggregated GeoIP and GeoSite databases for V2Ray/Xray-compatible routing.
 
-This repository automatically builds combined `geoip.dat` and `geosite.dat`
-files from multiple upstream projects.
+This repository builds combined `geoip.dat` and `geosite.dat` files from
+multiple upstream projects.
 
 Matching GeoSite categories are merged case-insensitively, category names are
 normalized to uppercase, and exact duplicate rules are removed.
@@ -36,10 +36,20 @@ https://github.com/s4rcasm322/liquid-vpn-rules/releases/latest/download/geosite.
 
 ## Upstream sources
 
-Both GeoIP and GeoSite data are currently taken from:
+### GeoIP
 
 - https://github.com/Loyalsoldier/v2ray-rules-dat
 - https://github.com/jameszeroX/zkeen-ip
+- https://github.com/runetfreedom/russia-v2ray-rules-dat
+- https://github.com/Chocolate4U/Iran-v2ray-rules
+
+MetaCubeX GeoIP is intentionally not merged because contribution analysis
+showed that it added no unique CIDRs or categories beyond the other configured
+sources.
+
+### GeoSite
+
+- https://github.com/Loyalsoldier/v2ray-rules-dat
 - https://github.com/jameszeroX/zkeen-domains
 - https://github.com/runetfreedom/russia-v2ray-rules-dat
 - https://github.com/Chocolate4U/Iran-v2ray-rules
@@ -49,12 +59,12 @@ Both GeoIP and GeoSite data are currently taken from:
 
 ### GeoIP
 
-All configured V2Ray/Xray-compatible GeoIP DAT files are aggregated with the
-V2Fly GeoIP compiler into a single `geoip.dat`.
+Configured V2Ray/Xray-compatible GeoIP DAT files are aggregated with the V2Fly
+GeoIP compiler into a single `geoip.dat`.
 
 ### GeoSite
 
-All configured GeoSite DAT files are decoded as V2Ray/Xray protobuf data.
+Configured GeoSite DAT files are decoded as V2Ray/Xray protobuf data.
 
 Category names are compared case-insensitively:
 
@@ -64,53 +74,42 @@ telegram
 TelEgRaM
 ```
 
-are treated as the same category and stored as:
+are merged into a single canonical category:
 
 ```text
 TELEGRAM
 ```
 
-Exact duplicate domain rules are removed. Different domain matching types and
+Exact duplicate domain rules are removed. Different matching types and
 attributes remain distinct.
 
 ## Source contribution analysis
 
-Every successful release also contains:
+Every successful release contains:
 
 ```text
 source-analysis.md
+metacubex-analysis.md
 ```
 
-The report shows, separately for GeoIP and GeoSite:
+The reports include:
 
-- raw rule count from each source;
+- raw rule counts;
 - unique rules inside each source;
-- rules added compared with all sources listed before it;
-- rules found exclusively in that source;
-- total categories;
-- newly introduced categories;
-- categories exclusive to that source.
+- marginal rules added after earlier sources;
+- exclusive rules;
+- new categories;
+- exclusive categories;
+- explicit names of new and exclusive categories;
+- top categories by incremental rule contribution.
 
-The configured source order is:
-
-```text
-Loyalsoldier
-ZKeen
-RunetFreedom
-Chocolate4U
-MetaCubeX
-```
-
-This means `New vs previous sources` directly shows how much each additional
-source expands the aggregate after the sources above it.
-
-`Exclusive` is order-independent and means the exact rule exists in only one
-of the configured upstream sources.
+This makes it possible to periodically remove upstreams that stop adding useful
+data.
 
 ## Validation
 
-A release is published only after required GeoIP and GeoSite categories have
-been found and verified to be non-empty.
+A release is published only after configured required GeoIP and GeoSite
+categories exist and are non-empty.
 
 Examples include:
 
@@ -125,30 +124,21 @@ geoip:CLOUDFLARE
 geoip:UA
 ```
 
-If a required category disappears, the workflow fails and the previous
-successful release remains `latest`.
+If validation fails, the previous successful release remains `latest`.
 
 ## Update policy
 
 GitHub Actions checks upstream files every three days.
 
-The exact downloaded upstream DAT files are fingerprinted with SHA256 and
-compared with the fingerprint stored in the latest release.
+Downloaded upstream DAT files are fingerprinted with SHA256 and compared with
+the fingerprint stored in the latest successful release.
 
-If none of the upstream files changed:
+If no upstream file changed, no merge and no new release are performed.
 
-```text
-no merge
-no validation build
-no new release
-```
-
-If at least one upstream DAT changed, the repository runs the full analysis,
-merge and validation pipeline.
+If at least one upstream DAT changed, the full analysis, merge and validation
+pipeline runs.
 
 ## Release contents
-
-A successful release contains:
 
 ```text
 geoip.dat
@@ -157,15 +147,12 @@ geosite.dat
 geosite.dat.sha256sum
 sources.sha256
 source-analysis.md
+metacubex-analysis.md
 ```
 
 ## Compatibility
 
-The generated files use standard V2Ray/Xray-compatible GeoIP and GeoSite DAT
-formats and are intended for compatible clients such as Xray/V2Ray-based
-applications.
-
-Exact configuration syntax depends on the client.
+The generated files use V2Ray/Xray-compatible GeoIP and GeoSite DAT formats.
 
 ## Build tools
 
@@ -199,14 +186,10 @@ use, primarily for personal VPN and proxy routing configurations.
 
 ## Licensing and third-party data
 
-This repository does not claim ownership of third-party GeoIP or GeoSite
-datasets.
+This repository does not claim ownership of third-party GeoIP or GeoSite data.
 
 All third-party data remains subject to the licenses, terms and usage
 restrictions of its respective upstream project.
-
-Please review the current terms of every upstream project before redistributing
-or using the generated databases.
 
 ## Disclaimer
 
