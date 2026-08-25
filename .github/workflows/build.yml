@@ -9,11 +9,16 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 jobs:
   build:
     name: Check, Analyze, Build and Validate VPN Rules
     runs-on: ubuntu-latest
+
+    outputs:
+      sources_changed: ${{ steps.build-state.outputs.sources_changed }}
 
     steps:
       - name: Checkout repository
@@ -30,6 +35,7 @@ jobs:
           mkdir -p output
           mkdir -p sources
           mkdir -p previous
+          mkdir -p pages
 
       - name: Download upstream sources
         run: |
@@ -202,11 +208,16 @@ jobs:
             diff previous/sources.sha256 sources.sha256 || true
           fi
 
+      - name: Export build state
+        id: build-state
+        run: |
+          echo "sources_changed=${SOURCES_CHANGED}" >> "$GITHUB_OUTPUT"
+
       - name: No upstream changes
         if: env.SOURCES_CHANGED == 'false'
         run: |
           echo "All upstream databases are identical to the latest successful release."
-          echo "No merge or release is necessary."
+          echo "No merge, Pages deploy or release is necessary."
 
       - name: Verify Go dependencies
         if: env.SOURCES_CHANGED == 'true'
@@ -437,6 +448,54 @@ jobs:
           sha256sum geoip.dat > geoip.dat.sha256sum
           sha256sum geosite.dat > geosite.dat.sha256sum
 
+      - name: Prepare GitHub Pages files
+        if: env.SOURCES_CHANGED == 'true'
+        run: |
+          cp output/geoip.dat pages/geoip.dat
+          cp output/geosite.dat pages/geosite.dat
+          cp output/geoip.dat.sha256sum pages/geoip.dat.sha256sum
+          cp output/geosite.dat.sha256sum pages/geosite.dat.sha256sum
+          cp source-analysis.md pages/source-analysis.md
+          cp metacubex-analysis.md pages/metacubex-analysis.md
+
+          cat > pages/index.html <<'EOF'
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Liquid VPN Rules</title>
+          </head>
+          <body>
+            <h1>Liquid VPN Rules</h1>
+
+            <p>Latest V2Ray/Xray-compatible routing databases.</p>
+
+            <ul>
+              <li><a href="geoip.dat">geoip.dat</a></li>
+              <li><a href="geosite.dat">geosite.dat</a></li>
+              <li><a href="geoip.dat.sha256sum">geoip.dat.sha256sum</a></li>
+              <li><a href="geosite.dat.sha256sum">geosite.dat.sha256sum</a></li>
+              <li><a href="source-analysis.md">source-analysis.md</a></li>
+              <li><a href="metacubex-analysis.md">metacubex-analysis.md</a></li>
+            </ul>
+          </body>
+          </html>
+          EOF
+
+          echo "GitHub Pages contents:"
+          ls -lh pages/
+
+      - name: Configure GitHub Pages
+        if: env.SOURCES_CHANGED == 'true'
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages artifact
+        if: env.SOURCES_CHANGED == 'true'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: pages
+
       - name: Show generated files
         if: env.SOURCES_CHANGED == 'true'
         run: |
@@ -452,14 +511,6 @@ jobs:
           echo
           echo "Upstream fingerprint:"
           cat sources.sha256
-
-          echo
-          echo "Source analysis:"
-          cat source-analysis.md
-
-          echo
-          echo "MetaCubeX GeoSite analysis:"
-          cat metacubex-analysis.md
 
       - name: Generate release tag
         if: env.SOURCES_CHANGED == 'true'
@@ -521,10 +572,26 @@ jobs:
           - Chocolate4U/Iran-v2ray-rules
           - MetaCubeX/meta-rules-dat
 
-          source-analysis.md contains the main source contribution report.
-          metacubex-analysis.md contains the MetaCubeX GeoSite marginal contribution report.
+          MetaCubeX GeoIP is intentionally excluded because it added no unique CIDRs or categories compared with the other configured sources.
 
           Matching GeoSite categories are merged case-insensitively.
           Category names are normalized to uppercase.
           Exact duplicate GeoSite rules are removed.
           Required GeoIP and GeoSite categories are validated before publishing."
+
+  deploy-pages:
+    name: Deploy GitHub Pages
+    needs: build
+
+    if: needs.build.outputs.sources_changed == 'true'
+
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
