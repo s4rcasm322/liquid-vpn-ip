@@ -8,10 +8,14 @@ permissions:
 
 jobs:
   build:
-    name: Build GeoIP and GeoSite
+    name: Build and Validate VPN Rules
     runs-on: ubuntu-latest
 
     steps:
+      #
+      # Checkout
+      #
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -97,7 +101,7 @@ jobs:
           test -s sources/zkeen-geosite.dat
 
       #
-      # GeoSite merger
+      # Go dependencies
       #
 
       - name: Resolve Go dependencies
@@ -108,6 +112,10 @@ jobs:
           echo "Resolved Go modules:"
           go list -m all
 
+      #
+      # Build tools
+      #
+
       - name: Build GeoSite merger
         run: |
           go build \
@@ -115,6 +123,18 @@ jobs:
             ./scripts/merge-geosite.go
 
           test -x "$RUNNER_TEMP/merge-geosite"
+
+      - name: Build DAT validator
+        run: |
+          go build \
+            -o "$RUNNER_TEMP/validate-dat" \
+            ./scripts/validate-dat.go
+
+          test -x "$RUNNER_TEMP/validate-dat"
+
+      #
+      # Build GeoSite
+      #
 
       - name: Build merged geosite.dat
         run: |
@@ -133,10 +153,10 @@ jobs:
           ls -lh output/geosite.dat
 
       #
-      # Validation
+      # Basic protobuf validation
       #
 
-      - name: Validate GeoSite database
+      - name: Validate GeoSite protobuf
         run: |
           echo "Validating merged geosite.dat..."
           echo
@@ -150,6 +170,73 @@ jobs:
 
           echo
           echo "GeoSite protobuf validation passed."
+
+      #
+      # Required GeoSite categories
+      #
+
+      - name: Validate required GeoSite categories
+        run: |
+          "$RUNNER_TEMP/validate-dat" \
+            geosite \
+            output/geosite.dat \
+            "TELEGRAM" \
+            "TWITTER" \
+            "TWITCH" \
+            "YOUTUBE" \
+            "CATEGORY-PORN" \
+            "VODAFONE" \
+            "CATEGORY-SPEEDTEST" \
+            "TIKTOK" \
+            "SPOTIFY" \
+            "ORACLE" \
+            "META" \
+            "GOOGLE" \
+            "GOOGLE-DEEPMIND" \
+            "GOOGLE-GEMINI" \
+            "GOOGLE-TRUST-SERVICES" \
+            "FASTLY" \
+            "GITHUB" \
+            "GITHUB-COPILOT" \
+            "DIGITALOCEAN" \
+            "DISCORD" \
+            "CLOUDFLARE" \
+            "CATEGORY-AI-!CN" \
+            "CATEGORY-AI-CHAT-!CN" \
+            "JETBRAINS" \
+            "JETBRAINS-AI" \
+            "OPENAI" \
+            "CDN77" \
+            "AKAMAI" \
+            "HETZNER" \
+            "VULTR" \
+            "AMAZON" \
+            "AMAZONTRUST" \
+            "WHATSAPP" \
+            "VIBER" \
+            "NETFLIX" \
+            "FACEBOOK" \
+            "FACEBOOK-DEV"
+
+      #
+      # Required GeoIP categories
+      #
+
+      - name: Validate required GeoIP categories
+        run: |
+          "$RUNNER_TEMP/validate-dat" \
+            geoip \
+            output/geoip.dat \
+            "CLOUDFLARE" \
+            "FACEBOOK" \
+            "FASTLY" \
+            "GOOGLE" \
+            "NETFLIX" \
+            "TELEGRAM" \
+            "TOR" \
+            "TWITTER" \
+            "UA" \
+            "CLOUDFRONT"
 
       #
       # Checksums
@@ -215,7 +302,7 @@ jobs:
           echo "Release tag: ${RELEASE_TAG}"
 
       #
-      # Release
+      # GitHub Release
       #
 
       - name: Create GitHub Release
@@ -240,4 +327,6 @@ jobs:
           - jameszeroX/zkeen-domains
 
           Matching GeoSite categories are merged under the same category name.
-          Exact duplicate GeoSite rules are automatically removed."
+          Exact duplicate GeoSite rules are automatically removed.
+
+          Required GeoIP and GeoSite categories are validated before every release."
