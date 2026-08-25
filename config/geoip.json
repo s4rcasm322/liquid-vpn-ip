@@ -4,14 +4,14 @@
       "type": "v2rayGeoIPDat",
       "action": "add",
       "args": {
-        "uri": "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat"
+        "uri": "./sources/loyalsoldier-geoip.dat"
       }
     },
     {
       "type": "v2rayGeoIPDat",
       "action": "add",
       "args": {
-        "uri": "https://github.com/jameszeroX/zkeen-ip/releases/latest/download/zkeenip.dat"
+        "uri": "./sources/zkeen-geoip.dat"
       }
     }
   ],

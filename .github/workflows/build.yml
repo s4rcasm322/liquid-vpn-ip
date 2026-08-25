@@ -3,12 +3,17 @@ name: Build VPN Rules
 on:
   workflow_dispatch:
 
+  # GitHub cron не умеет "ровно каждые 72 часа".
+  # Этот вариант запускает workflow 3, 6, 9, 12... числа каждого месяца.
+  schedule:
+    - cron: "17 3 */3 * *"
+
 permissions:
   contents: write
 
 jobs:
   build:
-    name: Build and Validate VPN Rules
+    name: Check, Build and Validate VPN Rules
     runs-on: ubuntu-latest
 
     steps:
@@ -23,7 +28,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.25"
-          cache: false
+          cache: true
 
       #
       # Prepare
@@ -33,24 +38,217 @@ jobs:
         run: |
           mkdir -p output
           mkdir -p sources
+          mkdir -p previous
 
       #
-      # Resolve Go dependencies
+      # Download all upstream databases
       #
 
-      - name: Resolve Go dependencies
+      - name: Download upstream sources
         run: |
-          go mod tidy
+          echo "========================================"
+          echo "Downloading GeoIP sources"
+          echo "========================================"
+
+          curl \
+            --fail \
+            --location \
+            --retry 3 \
+            --retry-delay 5 \
+            --output sources/loyalsoldier-geoip.dat \
+            https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat
+
+          curl \
+            --fail \
+            --location \
+            --retry 3 \
+            --retry-delay 5 \
+            --output sources/zkeen-geoip.dat \
+            https://github.com/jameszeroX/zkeen-ip/releases/latest/download/zkeenip.dat
+
+          echo
+          echo "========================================"
+          echo "Downloading GeoSite sources"
+          echo "========================================"
+
+          curl \
+            --fail \
+            --location \
+            --retry 3 \
+            --retry-delay 5 \
+            --output sources/loyalsoldier-geosite.dat \
+            https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat
+
+          curl \
+            --fail \
+            --location \
+            --retry 3 \
+            --retry-delay 5 \
+            --output sources/zkeen-geosite.dat \
+            https://github.com/jameszeroX/zkeen-domains/releases/latest/download/zkeen.dat
+
+          echo
+          echo "Downloaded upstream files:"
+          ls -lh sources/
+
+          test -s sources/loyalsoldier-geoip.dat
+          test -s sources/zkeen-geoip.dat
+          test -s sources/loyalsoldier-geosite.dat
+          test -s sources/zkeen-geosite.dat
+
+      #
+      # Upstream fingerprint
+      #
+
+      - name: Generate upstream fingerprint
+        run: |
+          sha256sum \
+            sources/loyalsoldier-geoip.dat \
+            sources/zkeen-geoip.dat \
+            sources/loyalsoldier-geosite.dat \
+            sources/zkeen-geosite.dat \
+            > sources.sha256
+
+          echo "Current upstream fingerprint:"
+          echo
+          cat sources.sha256
+
+      #
+      # Compare with latest successful release
+      #
+
+      - name: Check whether upstream sources changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "Checking latest release..."
+          echo
+
+          LATEST_TAG=$(gh release list \
+            --limit 1 \
+            --json tagName \
+            --jq '.[0].tagName // empty')
+
+          if [ -z "$LATEST_TAG" ]; then
+            echo "No previous release found."
+            echo "A build is required."
+
+            echo "SOURCES_CHANGED=true" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          echo "Latest release: $LATEST_TAG"
+          echo
+
+          if ! gh release download "$LATEST_TAG" \
+            --pattern "sources.sha256" \
+            --dir previous; then
+
+            echo
+            echo "The latest release does not contain sources.sha256."
+            echo "A build is required."
+
+            echo "SOURCES_CHANGED=true" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          echo
+          echo "Previous upstream fingerprint:"
+          echo
+
+          cat previous/sources.sha256
+
+          echo
+          echo "Comparing fingerprints..."
+
+          if cmp -s \
+            sources.sha256 \
+            previous/sources.sha256; then
+
+            echo
+            echo "========================================"
+            echo "No upstream changes detected."
+            echo "Build and release will be skipped."
+            echo "========================================"
+
+            echo "SOURCES_CHANGED=false" >> "$GITHUB_ENV"
+          else
+            echo
+            echo "========================================"
+            echo "Upstream sources changed."
+            echo "Build will continue."
+            echo "========================================"
+
+            echo "SOURCES_CHANGED=true" >> "$GITHUB_ENV"
+
+            echo
+            echo "Fingerprint difference:"
+            echo
+
+            diff \
+              previous/sources.sha256 \
+              sources.sha256 \
+              || true
+          fi
+
+      #
+      # Nothing changed
+      #
+
+      - name: No upstream changes
+        if: env.SOURCES_CHANGED == 'false'
+        run: |
+          echo "All upstream databases are identical to the latest release."
+          echo "No build is necessary."
+          echo "No new release will be created."
+
+      #
+      # Go dependencies
+      #
+
+      - name: Verify Go dependencies
+        if: env.SOURCES_CHANGED == 'true'
+        run: |
+          go mod download
+          go mod verify
 
           echo
           echo "Resolved Go modules:"
           go list -m all
 
+      - name: Ensure Go files are clean
+        if: env.SOURCES_CHANGED == 'true'
+        run: |
+          git diff --exit-code -- go.mod go.sum
+
       #
-      # Build local tools
+      # Go quality
+      #
+
+      - name: Check Go formatting
+        if: env.SOURCES_CHANGED == 'true'
+        run: |
+          UNFORMATTED=$(gofmt -l scripts)
+
+          if [ -n "$UNFORMATTED" ]; then
+            echo "These files are not gofmt-formatted:"
+            echo "$UNFORMATTED"
+            exit 1
+          fi
+
+          echo "Go formatting is valid."
+
+      - name: Run Go vet
+        if: env.SOURCES_CHANGED == 'true'
+        run: |
+          go vet ./...
+
+      #
+      # Build repository tools
       #
 
       - name: Build GeoSite merger
+        if: env.SOURCES_CHANGED == 'true'
         run: |
           go build \
             -o "$RUNNER_TEMP/merge-geosite" \
@@ -59,6 +257,7 @@ jobs:
           test -x "$RUNNER_TEMP/merge-geosite"
 
       - name: Build DAT validator
+        if: env.SOURCES_CHANGED == 'true'
         run: |
           go build \
             -o "$RUNNER_TEMP/validate-dat" \
@@ -67,10 +266,11 @@ jobs:
           test -x "$RUNNER_TEMP/validate-dat"
 
       #
-      # GeoIP
+      # Build GeoIP compiler
       #
 
       - name: Clone v2fly GeoIP compiler
+        if: env.SOURCES_CHANGED == 'true'
         run: |
           git clone \
             --depth=1 \
@@ -78,6 +278,7 @@ jobs:
             "$RUNNER_TEMP/v2fly-geoip"
 
       - name: Build GeoIP compiler
+        if: env.SOURCES_CHANGED == 'true'
         run: |
           cd "$RUNNER_TEMP/v2fly-geoip"
 
@@ -85,7 +286,14 @@ jobs:
             -o "$RUNNER_TEMP/geoip" \
             .
 
+          test -x "$RUNNER_TEMP/geoip"
+
+      #
+      # Build GeoIP
+      #
+
       - name: Build merged geoip.dat
+        if: env.SOURCES_CHANGED == 'true'
         run: |
           echo "Building merged GeoIP database..."
 
@@ -99,44 +307,11 @@ jobs:
           ls -lh output/geoip.dat
 
       #
-      # GeoSite sources
-      #
-
-      - name: Download GeoSite sources
-        run: |
-          echo "Downloading Loyalsoldier geosite.dat..."
-
-          curl \
-            --fail \
-            --location \
-            --retry 3 \
-            --retry-delay 5 \
-            --output sources/loyalsoldier-geosite.dat \
-            https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat
-
-          echo
-          echo "Downloading ZKeen zkeen.dat..."
-
-          curl \
-            --fail \
-            --location \
-            --retry 3 \
-            --retry-delay 5 \
-            --output sources/zkeen-geosite.dat \
-            https://github.com/jameszeroX/zkeen-domains/releases/latest/download/zkeen.dat
-
-          echo
-          echo "Downloaded GeoSite sources:"
-          ls -lh sources/
-
-          test -s sources/loyalsoldier-geosite.dat
-          test -s sources/zkeen-geosite.dat
-
-      #
       # Build GeoSite
       #
 
       - name: Build merged geosite.dat
+        if: env.SOURCES_CHANGED == 'true'
         run: |
           echo "Merging GeoSite databases..."
           echo
@@ -153,10 +328,11 @@ jobs:
           ls -lh output/geosite.dat
 
       #
-      # Required GeoSite categories
+      # Validate required GeoSite categories
       #
 
       - name: Validate required GeoSite categories
+        if: env.SOURCES_CHANGED == 'true'
         run: |
           "$RUNNER_TEMP/validate-dat" \
             geosite \
@@ -197,13 +373,15 @@ jobs:
             "VIBER" \
             "NETFLIX" \
             "FACEBOOK" \
-            "FACEBOOK-DEV"
+            "FACEBOOK-DEV" \
+            "2GIS"
 
       #
-      # Required GeoIP categories
+      # Validate required GeoIP categories
       #
 
       - name: Validate required GeoIP categories
+        if: env.SOURCES_CHANGED == 'true'
         run: |
           "$RUNNER_TEMP/validate-dat" \
             geoip \
@@ -223,7 +401,8 @@ jobs:
       # Checksums
       #
 
-      - name: Generate checksums
+      - name: Generate output checksums
+        if: env.SOURCES_CHANGED == 'true'
         run: |
           cd output
 
@@ -234,6 +413,7 @@ jobs:
             > geosite.dat.sha256sum
 
       - name: Show generated files
+        if: env.SOURCES_CHANGED == 'true'
         run: |
           echo "Generated files:"
           echo
@@ -241,17 +421,24 @@ jobs:
           ls -lh output/
 
           echo
-          echo "SHA256:"
+          echo "Output SHA256:"
           echo
 
           cat output/geoip.dat.sha256sum
           cat output/geosite.dat.sha256sum
+
+          echo
+          echo "Upstream fingerprint:"
+          echo
+
+          cat sources.sha256
 
       #
       # Release tag
       #
 
       - name: Generate release tag
+        if: env.SOURCES_CHANGED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -283,10 +470,11 @@ jobs:
           echo "Release tag: ${RELEASE_TAG}"
 
       #
-      # GitHub Release
+      # Create release
       #
 
       - name: Create GitHub Release
+        if: env.SOURCES_CHANGED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -295,6 +483,7 @@ jobs:
             output/geoip.dat.sha256sum \
             output/geosite.dat \
             output/geosite.dat.sha256sum \
+            sources.sha256 \
             --title "Liquid VPN Rules $RELEASE_TAG" \
             --latest \
             --notes "Automated merged VPN routing databases.
@@ -310,4 +499,6 @@ jobs:
           Matching GeoSite categories are merged case-insensitively.
           Category names are normalized to uppercase.
           Exact duplicate GeoSite rules are automatically removed.
-          Required GeoIP and GeoSite categories are validated before every release."
+          Required GeoIP and GeoSite categories are validated before every release.
+
+          This release was created because at least one upstream database changed."

@@ -117,11 +117,11 @@ V2Ray/Xray GeoIP and GeoSite DAT formats.
 Example routing categories:
 
 ```text
-geoip:telegram
-geoip:google
+geosite:TELEGRAM
+geosite:YOUTUBE
 
-geosite:youtube
-geosite:telegram
+geoip:TELEGRAM
+geoip:CLOUDFLARE
 ```
 
 The exact configuration syntax depends on the client or application using

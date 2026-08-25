@@ -1,0 +1,18 @@
+# Build output
+output/
+sources/
+
+# Local binaries
+merge-geosite
+validate-dat
+geoip
+
+# Go
+*.test
+*.out
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
