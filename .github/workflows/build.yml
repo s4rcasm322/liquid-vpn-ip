@@ -1,0 +1,54 @@
+name: Build GeoIP
+
+on:
+  workflow_dispatch:
+    
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build merged geoip.dat
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Clone v2fly/geoip
+        run: |-
+          git clone --depth=1 https://github.com/v2fly/geoip.git /tmp/v2fly-geoip
+      - name: Build geoip compiler
+        run: |-
+          cd /tmp/v2fly-geoip
+          go build -o "$RUNNER_TEMP/geoip" .
+      - name: Build merged geoip.dat
+        run: |-
+          mkdir -p output "$RUNNER_TEMP/geoip" -c config/geoip.json
+      - name: Generate checksum
+        run: |-
+          cd output
+          sha256sum geoip.dat > geoip.dat.sha256sum
+      - name: Show generated files
+        run: |-
+          ls -lh output/
+          sha256sum output/geoip.dat
+      - name: Generate release tag
+        run: |-
+          echo "RELEASE_TAG=$(date -u +'%Y%m%d%H%M%S')" >> "$GITHUB_ENV"
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |-
+          gh release create "$RELEASE_TAG" \
+            output/geoip.dat \
+            output/geoip.dat.sha256sum \
+            --title "GeoIP $RELEASE_TAG" \
+            --notes "Automated merged GeoIP database.
+            
+          Sources:
+          - Loyalsoldier/v2ray-rules-dat
+          - jameszeroX/zkeen-ip"
