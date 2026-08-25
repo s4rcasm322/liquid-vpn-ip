@@ -52,26 +52,32 @@ func main() {
 				continue
 			}
 
-			category := strings.ToLower(strings.TrimSpace(site.CountryCode))
+			originalName := strings.TrimSpace(site.CountryCode)
 
-			if category == "" {
+			if originalName == "" {
 				continue
 			}
 
-			target, exists := categories[category]
+			// Categories are compared case-insensitively.
+			key := strings.ToLower(originalName)
+
+			// The resulting DAT always uses a predictable canonical name.
+			canonicalName := strings.ToUpper(originalName)
+
+			target, exists := categories[key]
 
 			if !exists {
 				target = &routercommon.GeoSite{
-					CountryCode: category,
+					CountryCode: canonicalName,
 				}
 
-				categories[category] = target
+				categories[key] = target
 			}
 
 			target.Domain = append(target.Domain, site.Domain...)
 
-			if _, exists := stats[category]; !exists {
-				stats[category] = &categoryStats{}
+			if _, exists := stats[key]; !exists {
+				stats[key] = &categoryStats{}
 			}
 		}
 	}
@@ -80,13 +86,13 @@ func main() {
 		fatal(fmt.Errorf("no categories found in input files"))
 	}
 
-	names := make([]string, 0, len(categories))
+	keys := make([]string, 0, len(categories))
 
-	for name := range categories {
-		names = append(names, name)
+	for key := range categories {
+		keys = append(keys, key)
 	}
 
-	sort.Strings(names)
+	sort.Strings(keys)
 
 	output := &routercommon.GeoSiteList{}
 
@@ -96,10 +102,10 @@ func main() {
 	totalBefore := 0
 	totalAfter := 0
 
-	for _, name := range names {
-		site := categories[name]
+	for _, key := range keys {
+		site := categories[key]
 
-		stats[name].Before = len(site.Domain)
+		stats[key].Before = len(site.Domain)
 
 		unique := make(map[string]*routercommon.Domain)
 
@@ -115,11 +121,14 @@ func main() {
 			if err != nil {
 				fatal(fmt.Errorf(
 					"cannot serialize rule in category %s: %w",
-					name,
+					site.CountryCode,
 					err,
 				))
 			}
 
+			// The complete protobuf representation is used as the key.
+			// Therefore domain/full/keyword/regexp and attributes remain
+			// semantically distinct.
 			key := string(raw)
 
 			if _, exists := unique[key]; !exists {
@@ -133,6 +142,7 @@ func main() {
 			site.Domain = append(site.Domain, domain)
 		}
 
+		// Deterministic ordering makes builds reproducible.
 		sort.SliceStable(site.Domain, func(i, j int) bool {
 			left := site.Domain[i]
 			right := site.Domain[j]
@@ -156,17 +166,17 @@ func main() {
 			return string(leftRaw) < string(rightRaw)
 		})
 
-		stats[name].After = len(site.Domain)
+		stats[key].After = len(site.Domain)
 
-		totalBefore += stats[name].Before
-		totalAfter += stats[name].After
+		totalBefore += stats[key].Before
+		totalAfter += stats[key].After
 
 		fmt.Printf(
-			"%-30s %7d -> %7d  removed: %d\n",
-			name,
-			stats[name].Before,
-			stats[name].After,
-			stats[name].Before-stats[name].After,
+			"%-35s %7d -> %7d  removed: %d\n",
+			site.CountryCode,
+			stats[key].Before,
+			stats[key].After,
+			stats[key].Before-stats[key].After,
 		)
 
 		output.Entry = append(output.Entry, site)
@@ -177,19 +187,28 @@ func main() {
 	}.Marshal(output)
 
 	if err != nil {
-		fatal(fmt.Errorf("cannot serialize output geosite.dat: %w", err))
+		fatal(fmt.Errorf(
+			"cannot serialize output geosite.dat: %w",
+			err,
+		))
 	}
 
 	if err := os.WriteFile(outputFile, result, 0644); err != nil {
-		fatal(fmt.Errorf("cannot write %s: %w", outputFile, err))
+		fatal(fmt.Errorf(
+			"cannot write %s: %w",
+			outputFile,
+			err,
+		))
 	}
 
 	fmt.Println()
-	fmt.Println("Merge completed.")
-	fmt.Printf("Output:           %s\n", outputFile)
-	fmt.Printf("Categories:       %d\n", len(output.Entry))
-	fmt.Printf("Rules before:     %d\n", totalBefore)
-	fmt.Printf("Rules after:      %d\n", totalAfter)
+	fmt.Println("========================================")
+	fmt.Println("GeoSite merge completed")
+	fmt.Println("========================================")
+	fmt.Printf("Output:             %s\n", outputFile)
+	fmt.Printf("Categories:         %d\n", len(output.Entry))
+	fmt.Printf("Rules before:       %d\n", totalBefore)
+	fmt.Printf("Rules after:        %d\n", totalAfter)
 	fmt.Printf("Duplicates removed: %d\n", totalBefore-totalAfter)
 }
 

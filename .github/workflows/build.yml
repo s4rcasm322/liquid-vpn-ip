@@ -35,6 +35,38 @@ jobs:
           mkdir -p sources
 
       #
+      # Resolve Go dependencies
+      #
+
+      - name: Resolve Go dependencies
+        run: |
+          go mod tidy
+
+          echo
+          echo "Resolved Go modules:"
+          go list -m all
+
+      #
+      # Build local tools
+      #
+
+      - name: Build GeoSite merger
+        run: |
+          go build \
+            -o "$RUNNER_TEMP/merge-geosite" \
+            ./scripts/merge-geosite.go
+
+          test -x "$RUNNER_TEMP/merge-geosite"
+
+      - name: Build DAT validator
+        run: |
+          go build \
+            -o "$RUNNER_TEMP/validate-dat" \
+            ./scripts/validate-dat.go
+
+          test -x "$RUNNER_TEMP/validate-dat"
+
+      #
       # GeoIP
       #
 
@@ -101,38 +133,6 @@ jobs:
           test -s sources/zkeen-geosite.dat
 
       #
-      # Go dependencies
-      #
-
-      - name: Resolve Go dependencies
-        run: |
-          go mod tidy
-
-          echo
-          echo "Resolved Go modules:"
-          go list -m all
-
-      #
-      # Build tools
-      #
-
-      - name: Build GeoSite merger
-        run: |
-          go build \
-            -o "$RUNNER_TEMP/merge-geosite" \
-            ./scripts/merge-geosite.go
-
-          test -x "$RUNNER_TEMP/merge-geosite"
-
-      - name: Build DAT validator
-        run: |
-          go build \
-            -o "$RUNNER_TEMP/validate-dat" \
-            ./scripts/validate-dat.go
-
-          test -x "$RUNNER_TEMP/validate-dat"
-
-      #
       # Build GeoSite
       #
 
@@ -151,25 +151,6 @@ jobs:
           echo
           echo "GeoSite database successfully built:"
           ls -lh output/geosite.dat
-
-      #
-      # Basic protobuf validation
-      #
-
-      - name: Validate GeoSite protobuf
-        run: |
-          echo "Validating merged geosite.dat..."
-          echo
-
-          "$RUNNER_TEMP/merge-geosite" \
-            "$RUNNER_TEMP/geosite-validation.dat" \
-            output/geosite.dat \
-            output/geosite.dat
-
-          test -s "$RUNNER_TEMP/geosite-validation.dat"
-
-          echo
-          echo "GeoSite protobuf validation passed."
 
       #
       # Required GeoSite categories
@@ -326,7 +307,7 @@ jobs:
           - Loyalsoldier/v2ray-rules-dat
           - jameszeroX/zkeen-domains
 
-          Matching GeoSite categories are merged under the same category name.
+          Matching GeoSite categories are merged case-insensitively.
+          Category names are normalized to uppercase.
           Exact duplicate GeoSite rules are automatically removed.
-
           Required GeoIP and GeoSite categories are validated before every release."

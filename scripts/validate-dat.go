@@ -10,6 +10,11 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+type categoryInfo struct {
+	StoredName string
+	Count      int
+}
+
 func main() {
 	if len(os.Args) < 4 {
 		printUsage()
@@ -23,10 +28,17 @@ func main() {
 	switch dataType {
 	case "geosite":
 		validateGeoSite(fileName, required)
+
 	case "geoip":
 		validateGeoIP(fileName, required)
+
 	default:
-		fmt.Fprintf(os.Stderr, "ERROR: unknown data type %q\n\n", dataType)
+		fmt.Fprintf(
+			os.Stderr,
+			"ERROR: unknown data type %q\n\n",
+			dataType,
+		)
+
 		printUsage()
 		os.Exit(2)
 	}
@@ -34,8 +46,13 @@ func main() {
 
 func validateGeoSite(fileName string, required []string) {
 	data, err := os.ReadFile(fileName)
+
 	if err != nil {
-		fatal(fmt.Errorf("cannot read %s: %w", fileName, err))
+		fatal(fmt.Errorf(
+			"cannot read %s: %w",
+			fileName,
+			err,
+		))
 	}
 
 	var list routercommon.GeoSiteList
@@ -48,83 +65,109 @@ func validateGeoSite(fileName string, required []string) {
 		))
 	}
 
-	available := make(map[string]int)
+	available := make(map[string]*categoryInfo)
 
 	for _, entry := range list.Entry {
 		if entry == nil {
 			continue
 		}
 
-		name := normalize(entry.CountryCode)
+		storedName := strings.TrimSpace(entry.CountryCode)
 
-		if name == "" {
+		if storedName == "" {
 			continue
 		}
 
-		available[name] += len(entry.Domain)
+		key := normalize(storedName)
+
+		info, exists := available[key]
+
+		if !exists {
+			info = &categoryInfo{
+				StoredName: storedName,
+			}
+
+			available[key] = info
+		}
+
+		info.Count += len(entry.Domain)
 	}
 
 	fmt.Println("========================================")
 	fmt.Println("GeoSite validation")
 	fmt.Println("========================================")
-	fmt.Printf("File:               %s\n", fileName)
-	fmt.Printf("Total categories:   %d\n", len(available))
-	fmt.Printf("Required categories:%d\n", len(required))
+	fmt.Printf("File:                %s\n", fileName)
+	fmt.Printf("Total categories:    %d\n", len(available))
+	fmt.Printf("Required categories: %d\n", len(required))
 	fmt.Println()
 
 	missing := make([]string, 0)
 	empty := make([]string, 0)
+	caseMismatch := make([]string, 0)
 
 	for _, requested := range required {
-		name := normalize(requested)
+		requested = strings.TrimSpace(requested)
 
-		count, exists := available[name]
+		key := normalize(requested)
+
+		info, exists := available[key]
 
 		switch {
 		case !exists:
-			fmt.Printf("[MISSING] %-30s\n", requested)
+			fmt.Printf(
+				"[MISSING] %-35s\n",
+				requested,
+			)
+
 			missing = append(missing, requested)
 
-		case count == 0:
-			fmt.Printf("[EMPTY]   %-30s 0 rules\n", requested)
+		case info.Count == 0:
+			fmt.Printf(
+				"[EMPTY]   %-35s stored=%-35s rules=0\n",
+				requested,
+				info.StoredName,
+			)
+
 			empty = append(empty, requested)
 
+		case info.StoredName != requested:
+			fmt.Printf(
+				"[CASE]    %-35s stored=%-35s rules=%d\n",
+				requested,
+				info.StoredName,
+				info.Count,
+			)
+
+			caseMismatch = append(
+				caseMismatch,
+				fmt.Sprintf(
+					"%s -> %s",
+					requested,
+					info.StoredName,
+				),
+			)
+
 		default:
-			fmt.Printf("[OK]      %-30s %d rules\n", requested, count)
+			fmt.Printf(
+				"[OK]      %-35s rules=%d\n",
+				requested,
+				info.Count,
+			)
 		}
 	}
 
-	fmt.Println()
-	fmt.Println("----------------------------------------")
-	fmt.Printf("Required: %d\n", len(required))
-	fmt.Printf("Missing:  %d\n", len(missing))
-	fmt.Printf("Empty:    %d\n", len(empty))
-	fmt.Println("----------------------------------------")
+	printSummary(
+		"GeoSite",
+		required,
+		missing,
+		empty,
+		caseMismatch,
+	)
 
-	if len(missing) > 0 || len(empty) > 0 {
-		if len(missing) > 0 {
-			sort.Strings(missing)
+	if len(missing) > 0 ||
+		len(empty) > 0 ||
+		len(caseMismatch) > 0 {
 
-			fmt.Println()
-			fmt.Println("Missing GeoSite categories:")
-
-			for _, name := range missing {
-				fmt.Printf("  - geosite:%s\n", name)
-			}
-		}
-
-		if len(empty) > 0 {
-			sort.Strings(empty)
-
-			fmt.Println()
-			fmt.Println("Empty GeoSite categories:")
-
-			for _, name := range empty {
-				fmt.Printf("  - geosite:%s\n", name)
-			}
-		}
-
-		fmt.Println()
 		fatal(fmt.Errorf("GeoSite validation failed"))
 	}
 
@@ -134,8 +177,13 @@ func validateGeoSite(fileName string, required []string) {
 
 func validateGeoIP(fileName string, required []string) {
 	data, err := os.ReadFile(fileName)
+
 	if err != nil {
-		fatal(fmt.Errorf("cannot read %s: %w", fileName, err))
+		fatal(fmt.Errorf(
+			"cannot read %s: %w",
+			fileName,
+			err,
+		))
 	}
 
 	var list routercommon.GeoIPList
@@ -148,88 +196,163 @@ func validateGeoIP(fileName string, required []string) {
 		))
 	}
 
-	available := make(map[string]int)
+	available := make(map[string]*categoryInfo)
 
 	for _, entry := range list.Entry {
 		if entry == nil {
 			continue
 		}
 
-		name := normalize(entry.CountryCode)
+		storedName := strings.TrimSpace(entry.CountryCode)
 
-		if name == "" {
+		if storedName == "" {
 			continue
 		}
 
-		available[name] += len(entry.Cidr)
+		key := normalize(storedName)
+
+		info, exists := available[key]
+
+		if !exists {
+			info = &categoryInfo{
+				StoredName: storedName,
+			}
+
+			available[key] = info
+		}
+
+		info.Count += len(entry.Cidr)
 	}
 
 	fmt.Println("========================================")
 	fmt.Println("GeoIP validation")
 	fmt.Println("========================================")
-	fmt.Printf("File:               %s\n", fileName)
-	fmt.Printf("Total categories:   %d\n", len(available))
-	fmt.Printf("Required categories:%d\n", len(required))
+	fmt.Printf("File:                %s\n", fileName)
+	fmt.Printf("Total categories:    %d\n", len(available))
+	fmt.Printf("Required categories: %d\n", len(required))
 	fmt.Println()
 
 	missing := make([]string, 0)
 	empty := make([]string, 0)
+	caseMismatch := make([]string, 0)
 
 	for _, requested := range required {
-		name := normalize(requested)
+		requested = strings.TrimSpace(requested)
 
-		count, exists := available[name]
+		key := normalize(requested)
+
+		info, exists := available[key]
 
 		switch {
 		case !exists:
-			fmt.Printf("[MISSING] %-30s\n", requested)
+			fmt.Printf(
+				"[MISSING] %-35s\n",
+				requested,
+			)
+
 			missing = append(missing, requested)
 
-		case count == 0:
-			fmt.Printf("[EMPTY]   %-30s 0 CIDRs\n", requested)
+		case info.Count == 0:
+			fmt.Printf(
+				"[EMPTY]   %-35s stored=%-35s CIDRs=0\n",
+				requested,
+				info.StoredName,
+			)
+
 			empty = append(empty, requested)
 
+		case info.StoredName != requested:
+			fmt.Printf(
+				"[CASE]    %-35s stored=%-35s CIDRs=%d\n",
+				requested,
+				info.StoredName,
+				info.Count,
+			)
+
+			caseMismatch = append(
+				caseMismatch,
+				fmt.Sprintf(
+					"%s -> %s",
+					requested,
+					info.StoredName,
+				),
+			)
+
 		default:
-			fmt.Printf("[OK]      %-30s %d CIDRs\n", requested, count)
+			fmt.Printf(
+				"[OK]      %-35s CIDRs=%d\n",
+				requested,
+				info.Count,
+			)
 		}
 	}
 
-	fmt.Println()
-	fmt.Println("----------------------------------------")
-	fmt.Printf("Required: %d\n", len(required))
-	fmt.Printf("Missing:  %d\n", len(missing))
-	fmt.Printf("Empty:    %d\n", len(empty))
-	fmt.Println("----------------------------------------")
+	printSummary(
+		"GeoIP",
+		required,
+		missing,
+		empty,
+		caseMismatch,
+	)
 
-	if len(missing) > 0 || len(empty) > 0 {
-		if len(missing) > 0 {
-			sort.Strings(missing)
+	if len(missing) > 0 ||
+		len(empty) > 0 ||
+		len(caseMismatch) > 0 {
 
-			fmt.Println()
-			fmt.Println("Missing GeoIP categories:")
-
-			for _, name := range missing {
-				fmt.Printf("  - geoip:%s\n", name)
-			}
-		}
-
-		if len(empty) > 0 {
-			sort.Strings(empty)
-
-			fmt.Println()
-			fmt.Println("Empty GeoIP categories:")
-
-			for _, name := range empty {
-				fmt.Printf("  - geoip:%s\n", name)
-			}
-		}
-
-		fmt.Println()
 		fatal(fmt.Errorf("GeoIP validation failed"))
 	}
 
 	fmt.Println()
 	fmt.Println("GeoIP validation passed.")
+}
+
+func printSummary(
+	dataType string,
+	required []string,
+	missing []string,
+	empty []string,
+	caseMismatch []string,
+) {
+	fmt.Println()
+	fmt.Println("----------------------------------------")
+	fmt.Printf("Required:      %d\n", len(required))
+	fmt.Printf("Missing:       %d\n", len(missing))
+	fmt.Printf("Empty:         %d\n", len(empty))
+	fmt.Printf("Case mismatch: %d\n", len(caseMismatch))
+	fmt.Println("----------------------------------------")
+
+	if len(missing) > 0 {
+		sort.Strings(missing)
+
+		fmt.Println()
+		fmt.Printf("Missing %s categories:\n", dataType)
+
+		for _, name := range missing {
+			fmt.Printf("  - %s\n", name)
+		}
+	}
+
+	if len(empty) > 0 {
+		sort.Strings(empty)
+
+		fmt.Println()
+		fmt.Printf("Empty %s categories:\n", dataType)
+
+		for _, name := range empty {
+			fmt.Printf("  - %s\n", name)
+		}
+	}
+
+	if len(caseMismatch) > 0 {
+		sort.Strings(caseMismatch)
+
+		fmt.Println()
+		fmt.Printf("%s category case mismatches:\n", dataType)
+
+		for _, value := range caseMismatch {
+			fmt.Printf("  - %s\n", value)
+		}
+	}
 }
 
 func normalize(value string) string {
