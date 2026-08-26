@@ -1,5 +1,8 @@
 # Liquid VPN Rules
 
+> [!WARNING]
+> This material is provided for scientific, technical, and educational purposes only. The author assumes no responsibility for any other use of the provided material. Before using it, make sure that your actions comply with the laws of your country. Any use for unlawful purposes is strictly prohibited. Commercial use of the provided material is not permitted.
+
 Aggregated GeoIP and GeoSite databases for V2Ray/Xray-compatible routing.
 
 This repository builds combined `geoip.dat` and `geosite.dat` files from
@@ -117,11 +120,9 @@ Examples include:
 geosite:TELEGRAM
 geosite:YOUTUBE
 geosite:OPENAI
-geosite:2GIS
 
 geoip:TELEGRAM
 geoip:CLOUDFLARE
-geoip:UA
 ```
 
 If validation fails, the previous successful release remains `latest`.
