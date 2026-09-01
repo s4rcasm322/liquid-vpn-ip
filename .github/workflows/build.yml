@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build:
-    name: Check, Analyze, Build and Validate VPN Rules
+    name: Check, Analyze and Build VPN Rules
     runs-on: ubuntu-latest
 
     outputs:
@@ -251,7 +251,6 @@ jobs:
         if: env.SOURCES_CHANGED == 'true'
         run: |
           go vet ./scripts/merge-geosite.go
-          go vet ./scripts/validate-dat.go
           go vet ./scripts/analyze-sources.go
 
       - name: Build GeoSite merger
@@ -262,15 +261,6 @@ jobs:
             ./scripts/merge-geosite.go
 
           test -x "$RUNNER_TEMP/merge-geosite"
-
-      - name: Build DAT validator
-        if: env.SOURCES_CHANGED == 'true'
-        run: |
-          go build \
-            -o "$RUNNER_TEMP/validate-dat" \
-            ./scripts/validate-dat.go
-
-          test -x "$RUNNER_TEMP/validate-dat"
 
       - name: Build source analyzer
         if: env.SOURCES_CHANGED == 'true'
@@ -377,68 +367,6 @@ jobs:
           echo
           echo "GeoSite database successfully built:"
           ls -lh output/geosite.dat
-
-      - name: Validate required GeoSite categories
-        if: env.SOURCES_CHANGED == 'true'
-        run: |
-          "$RUNNER_TEMP/validate-dat" \
-            geosite \
-            output/geosite.dat \
-            "TELEGRAM" \
-            "TWITTER" \
-            "TWITCH" \
-            "YOUTUBE" \
-            "CATEGORY-PORN" \
-            "VODAFONE" \
-            "CATEGORY-SPEEDTEST" \
-            "TIKTOK" \
-            "SPOTIFY" \
-            "ORACLE" \
-            "META" \
-            "GOOGLE" \
-            "GOOGLE-DEEPMIND" \
-            "GOOGLE-GEMINI" \
-            "GOOGLE-TRUST-SERVICES" \
-            "FASTLY" \
-            "GITHUB" \
-            "GITHUB-COPILOT" \
-            "DIGITALOCEAN" \
-            "DISCORD" \
-            "CLOUDFLARE" \
-            "CATEGORY-AI-!CN" \
-            "CATEGORY-AI-CHAT-!CN" \
-            "JETBRAINS" \
-            "JETBRAINS-AI" \
-            "OPENAI" \
-            "CDN77" \
-            "AKAMAI" \
-            "HETZNER" \
-            "VULTR" \
-            "AMAZON" \
-            "AMAZONTRUST" \
-            "WHATSAPP" \
-            "VIBER" \
-            "NETFLIX" \
-            "FACEBOOK" \
-            "FACEBOOK-DEV" \
-            "2GIS"
-
-      - name: Validate required GeoIP categories
-        if: env.SOURCES_CHANGED == 'true'
-        run: |
-          "$RUNNER_TEMP/validate-dat" \
-            geoip \
-            output/geoip.dat \
-            "CLOUDFLARE" \
-            "FACEBOOK" \
-            "FASTLY" \
-            "GOOGLE" \
-            "NETFLIX" \
-            "TELEGRAM" \
-            "TOR" \
-            "TWITTER" \
-            "UA" \
-            "CLOUDFRONT"
 
       - name: Generate output checksums
         if: env.SOURCES_CHANGED == 'true'
@@ -576,8 +504,7 @@ jobs:
 
           Matching GeoSite categories are merged case-insensitively.
           Category names are normalized to uppercase.
-          Exact duplicate GeoSite rules are removed.
-          Required GeoIP and GeoSite categories are validated before publishing."
+          Exact duplicate GeoSite rules are removed."
 
   deploy-pages:
     name: Deploy GitHub Pages

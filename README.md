@@ -109,24 +109,6 @@ The reports include:
 This makes it possible to periodically remove upstreams that stop adding useful
 data.
 
-## Validation
-
-A release is published only after configured required GeoIP and GeoSite
-categories exist and are non-empty.
-
-Examples include:
-
-```text
-geosite:TELEGRAM
-geosite:YOUTUBE
-geosite:OPENAI
-
-geoip:TELEGRAM
-geoip:CLOUDFLARE
-```
-
-If validation fails, the previous successful release remains `latest`.
-
 ## Update policy
 
 GitHub Actions checks upstream files every three days.
@@ -136,8 +118,8 @@ the fingerprint stored in the latest successful release.
 
 If no upstream file changed, no merge and no new release are performed.
 
-If at least one upstream DAT changed, the full analysis, merge and validation
-pipeline runs.
+If at least one upstream DAT changed, the full analysis and merge pipeline
+runs.
 
 ## Release contents
 
@@ -169,7 +151,6 @@ Custom tools:
 
 ```text
 scripts/merge-geosite.go
-scripts/validate-dat.go
 scripts/analyze-sources.go
 ```
 

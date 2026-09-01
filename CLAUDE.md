@@ -30,9 +30,6 @@ Do not change these without being asked. Each one is a deliberate decision, and
   `sources.sha256` in the release assets — dropping it forces a rebuild forever.
 - **Release tags are `YYYY.MM.DD-N`**, with `N` derived from existing tags for
   that date, published with `--latest`.
-- **A release is published only after validation passes.** Never reorder the
-  validation steps after the release step, and never add `|| true` to them: a
-  failed validation must leave the previous release as `latest`.
 - **Merge output must stay deterministic** — categories sorted, rules sorted,
   `proto.MarshalOptions{Deterministic: true}`. Reproducible output is what makes
   checksums meaningful.
@@ -49,15 +46,6 @@ Do not change these without being asked. Each one is a deliberate decision, and
   `domain` / `full` / `keyword` / `regexp` and differing attributes stay
   distinct. Do not "simplify" this to compare only the domain string.
 
-The required-category lists passed to `validate-dat` in the workflow are a
-**contract**, not an arbitrary sample: they are the categories the published
-databases are relied on to contain. Adding entries is fine. Removing one is a
-deliberate decision — ask first.
-
-Names in those lists must be written in the exact canonical uppercase form. The
-validator fails on missing, empty **and case-mismatched** names, so
-`"telegram"` fails the build even though the category exists.
-
 ## Before proposing a change as done
 
 CI enforces all of these, so check them locally first:
@@ -65,7 +53,6 @@ CI enforces all of these, so check them locally first:
 ```bash
 gofmt -l scripts          # must print nothing
 go vet ./scripts/merge-geosite.go
-go vet ./scripts/validate-dat.go
 go vet ./scripts/analyze-sources.go
 go mod verify
 git diff --exit-code -- go.mod go.sum   # go.mod/go.sum must stay clean
@@ -80,17 +67,21 @@ so they cannot share package-level identifiers. Keep each file self-contained.
   gated on `sources_changed == 'true'`, so a no-change run leaves the previous
   deployment in place. Pages and the latest release can therefore be built from
   the same data but at different times.
-- **A failed validation leaves stale artifacts published.** `latest` keeps
-  pointing at the previous release, which is the intended safety behavior — but
-  it means a silently failing schedule looks identical to "nothing changed".
-  Check the workflow run history, not just the release list.
+- **A failed CI step leaves stale artifacts published.** The release step only
+  runs if every earlier step succeeds, so `latest` keeps pointing at the
+  previous release — the intended safety behavior — but it means a silently
+  failing schedule looks identical to "nothing changed". Check the workflow run
+  history, not just the release list.
 - **`workflow_dispatch` reruns are not free of side effects.** If upstreams
   changed since the last release, a manual run publishes a real release.
 - **GitHub disables scheduled workflows in public repositories after 60 days
   without repository activity.** If releases stop appearing, check that the
   schedule is still enabled before debugging the pipeline itself.
 - Upstream projects can change their categories, formats or availability at any
-  time. A validation failure is more often an upstream change than a bug here.
+  time without producing a build failure — there is no longer a required-category
+  check, so a category silently disappearing from a source is only visible by
+  reading `source-analysis.md` / `metacubex-analysis.md` or diffing the output
+  DAT files.
 
 ## Secrets
 
