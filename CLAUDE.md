@@ -33,6 +33,15 @@ Do not change these without being asked. Each one is a deliberate decision, and
 - **Merge output must stay deterministic** — categories sorted, rules sorted,
   `proto.MarshalOptions{Deterministic: true}`. Reproducible output is what makes
   checksums meaningful.
+- **`mihomo` (the `.mrs` converter) is pinned to a release tag and asset
+  checksum** in the "Download mihomo (mrs converter)" workflow step. Do not
+  float it to `latest`, and do not drop the checksum verification — it is a
+  prebuilt third-party binary executed in CI.
+- **The `.mrs` category list is an explicit whitelist** (`CATEGORY=basename`
+  pairs in the "Export mrs rule-set sources" workflow step), not "every
+  category in the merged DAT". Adding a category there means the merged
+  output already contains it under that exact name — verify with the export
+  tool locally before adding one, don't guess.
 
 ## Category contract
 
@@ -53,6 +62,8 @@ CI enforces all of these, so check them locally first:
 ```bash
 gofmt -l scripts          # must print nothing
 go vet ./scripts/merge-geosite.go
+go vet ./scripts/export-geosite-mrs-sources.go
+go vet ./scripts/export-geoip-mrs-sources.go
 go mod verify
 git diff --exit-code -- go.mod go.sum   # go.mod/go.sum must stay clean
 ```
@@ -80,6 +91,12 @@ so they cannot share package-level identifiers. Keep each file self-contained.
   time without producing a build failure — there is no longer a required-category
   check or a source contribution analysis, so a category silently disappearing
   from a source is only visible by diffing the output DAT files.
+- **`.mrs` domain export drops keyword/regex geosite rules.** Mihomo's `domain`
+  behavior only supports full and suffix matches, so `Domain_Plain` and
+  `Domain_Regex` entries have no equivalent and are silently excluded from the
+  `.mrs` file — `export-geosite-mrs-sources.go` logs the skipped count per
+  category so this stays visible in the build log, but it is a real content
+  gap versus the source DAT, not a bug to "fix" by trying to encode them.
 
 ## Secrets
 

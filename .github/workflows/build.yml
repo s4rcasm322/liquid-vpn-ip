@@ -251,6 +251,8 @@ jobs:
         if: env.SOURCES_CHANGED == 'true'
         run: |
           go vet ./scripts/merge-geosite.go
+          go vet ./scripts/export-geosite-mrs-sources.go
+          go vet ./scripts/export-geoip-mrs-sources.go
 
       - name: Build GeoSite merger
         if: env.SOURCES_CHANGED == 'true'
@@ -260,6 +262,20 @@ jobs:
             ./scripts/merge-geosite.go
 
           test -x "$RUNNER_TEMP/merge-geosite"
+
+      - name: Build mrs rule-set exporters
+        if: env.SOURCES_CHANGED == 'true'
+        run: |
+          go build \
+            -o "$RUNNER_TEMP/export-geosite-mrs-sources" \
+            ./scripts/export-geosite-mrs-sources.go
+
+          go build \
+            -o "$RUNNER_TEMP/export-geoip-mrs-sources" \
+            ./scripts/export-geoip-mrs-sources.go
+
+          test -x "$RUNNER_TEMP/export-geosite-mrs-sources"
+          test -x "$RUNNER_TEMP/export-geoip-mrs-sources"
 
       - name: Clone v2fly GeoIP compiler
         if: env.SOURCES_CHANGED == 'true'
@@ -280,6 +296,33 @@ jobs:
             .
 
           test -x "$RUNNER_TEMP/geoip"
+
+      - name: Download mihomo (mrs converter)
+        if: env.SOURCES_CHANGED == 'true'
+        run: |
+          set -euo pipefail
+
+          # Pinned to a specific release and asset checksum. Do not float
+          # this to "latest" — verify and re-pin deliberately instead.
+          MIHOMO_VERSION="v1.19.30"
+          MIHOMO_ASSET="mihomo-linux-amd64-compatible-${MIHOMO_VERSION}.gz"
+          MIHOMO_SHA256="db214c7a2517e63c150d123178d16d102e03a241ccdae4e5e07ffbe9cf56c6f9"
+
+          curl \
+            --fail \
+            --location \
+            --retry 3 \
+            --retry-delay 5 \
+            --connect-timeout 30 \
+            --output "$RUNNER_TEMP/mihomo.gz" \
+            "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/${MIHOMO_ASSET}"
+
+          echo "${MIHOMO_SHA256}  $RUNNER_TEMP/mihomo.gz" | sha256sum -c -
+
+          gunzip "$RUNNER_TEMP/mihomo.gz"
+          chmod +x "$RUNNER_TEMP/mihomo"
+
+          "$RUNNER_TEMP/mihomo" -v
 
       - name: Build merged geoip.dat
         if: env.SOURCES_CHANGED == 'true'
@@ -315,6 +358,85 @@ jobs:
           echo "GeoSite database successfully built:"
           ls -lh output/geosite.dat
 
+      - name: Export mrs rule-set sources
+        if: env.SOURCES_CHANGED == 'true'
+        run: |
+          set -euo pipefail
+
+          mkdir -p mrs-src/domain mrs-src/ipcidr output/mrs
+
+          echo "Exporting GeoSite categories as mrs domain sources..."
+          echo
+
+          "$RUNNER_TEMP/export-geosite-mrs-sources" \
+            output/geosite.dat \
+            mrs-src/domain \
+            AKAMAI=akamai \
+            AMAZON=amazon \
+            'CATEGORY-AI-!CN=category-ai' \
+            CLOUDFLARE=cloudflare \
+            DIGITALOCEAN=digitalocean \
+            FASTLY=fastly \
+            GITHUB=github \
+            GOOGLE=google \
+            HETZNER=hetzner \
+            META=meta \
+            ORACLE=oracle \
+            REDDIT=reddit \
+            SPOTIFY=spotify \
+            STEAM=steam \
+            SPEEDTEST=speedtest \
+            TELEGRAM=telegram \
+            TWITCH=twitch \
+            TWITTER=twitter \
+            TIKTOK=tiktok \
+            YOUTUBE=youtube
+
+          echo
+          echo "Exporting GeoIP categories as mrs ipcidr sources..."
+          echo
+
+          "$RUNNER_TEMP/export-geoip-mrs-sources" \
+            output/geoip.dat \
+            mrs-src/ipcidr \
+            AKAMAI=akamai \
+            AMAZON=amazon \
+            CDN77=cdn77 \
+            CLOUDFLARE=cloudflare \
+            DIGITALOCEAN=digitalocean \
+            FASTLY=fastly \
+            GCORE=gcore \
+            GOOGLE=google \
+            HETZNER=hetzner \
+            META=meta \
+            ORACLE=oracle \
+            OVH=ovh \
+            SCALEWAY=scaleway \
+            TELEGRAM=telegram \
+            VODAFONE=vodafone \
+            VULTR=vultr
+
+      - name: Convert mrs rule-set sources to .mrs
+        if: env.SOURCES_CHANGED == 'true'
+        run: |
+          set -euo pipefail
+
+          for source in mrs-src/domain/*.txt; do
+            name=$(basename "$source" .txt)
+            "$RUNNER_TEMP/mihomo" convert-ruleset domain text "$source" "output/mrs/${name}@domain.mrs"
+          done
+
+          for source in mrs-src/ipcidr/*.txt; do
+            name=$(basename "$source" .txt)
+            "$RUNNER_TEMP/mihomo" convert-ruleset ipcidr text "$source" "output/mrs/${name}@ipcidr.mrs"
+          done
+
+          echo "Generated mrs rule-sets:"
+          ls -lh output/mrs/
+
+          cd output/mrs
+          sha256sum *.mrs > mrs.sha256
+
       - name: Generate output checksums
         if: env.SOURCES_CHANGED == 'true'
         run: |
@@ -326,12 +448,24 @@ jobs:
       - name: Prepare GitHub Pages files
         if: env.SOURCES_CHANGED == 'true'
         run: |
+          set -euo pipefail
+
           cp output/geoip.dat pages/geoip.dat
           cp output/geosite.dat pages/geosite.dat
           cp output/geoip.dat.sha256sum pages/geoip.dat.sha256sum
           cp output/geosite.dat.sha256sum pages/geosite.dat.sha256sum
 
-          cat > pages/index.html <<'EOF'
+          mkdir -p pages/mrs
+          cp output/mrs/*.mrs pages/mrs/
+          cp output/mrs/mrs.sha256 pages/mrs/mrs.sha256
+
+          MRS_LIST_ITEMS=""
+          for path in output/mrs/*.mrs; do
+            mrs=$(basename "$path")
+            MRS_LIST_ITEMS="${MRS_LIST_ITEMS}<li><a href=\"mrs/${mrs}\">${mrs}</a></li>"$'\n'
+          done
+
+          cat > pages/index.html <<EOF
           <!doctype html>
           <html lang="en">
           <head>
@@ -350,12 +484,18 @@ jobs:
               <li><a href="geoip.dat.sha256sum">geoip.dat.sha256sum</a></li>
               <li><a href="geosite.dat.sha256sum">geosite.dat.sha256sum</a></li>
             </ul>
+
+            <p>Mihomo-compatible per-category mrs rule-sets, derived from the same merged data.</p>
+
+            <ul>
+          ${MRS_LIST_ITEMS}          <li><a href="mrs/mrs.sha256">mrs.sha256</a></li>
+            </ul>
           </body>
           </html>
           EOF
 
           echo "GitHub Pages contents:"
-          ls -lh pages/
+          ls -lh pages/ pages/mrs/
 
       - name: Configure GitHub Pages
         if: env.SOURCES_CHANGED == 'true'
@@ -373,11 +513,13 @@ jobs:
           echo "Generated files:"
           echo
           ls -lh output/
+          ls -lh output/mrs/
 
           echo
           echo "Output SHA256:"
           cat output/geoip.dat.sha256sum
           cat output/geosite.dat.sha256sum
+          cat output/mrs/mrs.sha256
 
           echo
           echo "Upstream fingerprint:"
@@ -423,6 +565,8 @@ jobs:
             output/geoip.dat.sha256sum \
             output/geosite.dat \
             output/geosite.dat.sha256sum \
+            output/mrs/*.mrs \
+            output/mrs/mrs.sha256 \
             sources.sha256 \
             --title "Liquid VPN Rules $RELEASE_TAG" \
             --latest \
@@ -445,7 +589,9 @@ jobs:
 
           Matching GeoSite categories are merged case-insensitively.
           Category names are normalized to uppercase.
-          Exact duplicate GeoSite rules are removed."
+          Exact duplicate GeoSite rules are removed.
+
+          Per-category mihomo (.mrs) rule-sets are also published, converted from this same merged data with mihomo's own convert-ruleset tool."
 
   deploy-pages:
     name: Deploy GitHub Pages

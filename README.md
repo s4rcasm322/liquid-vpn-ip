@@ -105,8 +105,31 @@ geoip.dat
 geoip.dat.sha256sum
 geosite.dat
 geosite.dat.sha256sum
+<category>@domain.mrs   (one per published category)
+<category>@ipcidr.mrs   (one per published category)
+mrs.sha256
 sources.sha256
 ```
+
+## Mihomo (.mrs) rule-sets
+
+In addition to the combined DAT files, a fixed set of categories is also
+published as individual [mihomo](https://github.com/MetaCubeX/mihomo)
+`.mrs` rule-sets, converted from the same merged `geoip.dat` / `geosite.dat`
+with mihomo's own `convert-ruleset` tool. This lets a mihomo/Clash.Meta
+config reference a single category directly as a `rule-providers` entry
+instead of downloading the full DAT file.
+
+```text
+https://github.com/s4rcasm322/liquid-vpn-rules/releases/latest/download/<category>@domain.mrs
+https://github.com/s4rcasm322/liquid-vpn-rules/releases/latest/download/<category>@ipcidr.mrs
+```
+
+Only categories present in the merged output are published; the exact list
+is defined in the build workflow. The mrs domain format only supports full
+and suffix domain matches, so keyword/regex geosite rules for a category are
+dropped during conversion — the workflow log for each category reports how
+many rules were skipped for this reason.
 
 ## Compatibility
 
@@ -126,6 +149,8 @@ Custom tools:
 
 ```text
 scripts/merge-geosite.go
+scripts/export-geosite-mrs-sources.go
+scripts/export-geoip-mrs-sources.go
 ```
 
 ## Integrity verification
