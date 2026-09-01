@@ -53,7 +53,6 @@ CI enforces all of these, so check them locally first:
 ```bash
 gofmt -l scripts          # must print nothing
 go vet ./scripts/merge-geosite.go
-go vet ./scripts/analyze-sources.go
 go mod verify
 git diff --exit-code -- go.mod go.sum   # go.mod/go.sum must stay clean
 ```
@@ -79,9 +78,8 @@ so they cannot share package-level identifiers. Keep each file self-contained.
   schedule is still enabled before debugging the pipeline itself.
 - Upstream projects can change their categories, formats or availability at any
   time without producing a build failure — there is no longer a required-category
-  check, so a category silently disappearing from a source is only visible by
-  reading `source-analysis.md` / `metacubex-analysis.md` or diffing the output
-  DAT files.
+  check or a source contribution analysis, so a category silently disappearing
+  from a source is only visible by diffing the output DAT files.
 
 ## Secrets
 

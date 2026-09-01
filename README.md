@@ -86,29 +86,6 @@ TELEGRAM
 Exact duplicate domain rules are removed. Different matching types and
 attributes remain distinct.
 
-## Source contribution analysis
-
-Every successful release contains:
-
-```text
-source-analysis.md
-metacubex-analysis.md
-```
-
-The reports include:
-
-- raw rule counts;
-- unique rules inside each source;
-- marginal rules added after earlier sources;
-- exclusive rules;
-- new categories;
-- exclusive categories;
-- explicit names of new and exclusive categories;
-- top categories by incremental rule contribution.
-
-This makes it possible to periodically remove upstreams that stop adding useful
-data.
-
 ## Update policy
 
 GitHub Actions checks upstream files every three days.
@@ -129,8 +106,6 @@ geoip.dat.sha256sum
 geosite.dat
 geosite.dat.sha256sum
 sources.sha256
-source-analysis.md
-metacubex-analysis.md
 ```
 
 ## Compatibility
@@ -151,7 +126,6 @@ Custom tools:
 
 ```text
 scripts/merge-geosite.go
-scripts/analyze-sources.go
 ```
 
 ## Integrity verification

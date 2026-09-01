@@ -251,7 +251,6 @@ jobs:
         if: env.SOURCES_CHANGED == 'true'
         run: |
           go vet ./scripts/merge-geosite.go
-          go vet ./scripts/analyze-sources.go
 
       - name: Build GeoSite merger
         if: env.SOURCES_CHANGED == 'true'
@@ -261,58 +260,6 @@ jobs:
             ./scripts/merge-geosite.go
 
           test -x "$RUNNER_TEMP/merge-geosite"
-
-      - name: Build source analyzer
-        if: env.SOURCES_CHANGED == 'true'
-        run: |
-          go build \
-            -o "$RUNNER_TEMP/analyze-sources" \
-            ./scripts/analyze-sources.go
-
-          test -x "$RUNNER_TEMP/analyze-sources"
-
-      - name: Analyze source contribution
-        if: env.SOURCES_CHANGED == 'true'
-        run: |
-          "$RUNNER_TEMP/analyze-sources" \
-            source-analysis.md \
-            "Loyalsoldier" \
-            sources/loyalsoldier-geoip.dat \
-            sources/loyalsoldier-geosite.dat \
-            "ZKeen" \
-            sources/zkeen-geoip.dat \
-            sources/zkeen-geosite.dat \
-            "RunetFreedom" \
-            sources/runetfreedom-geoip.dat \
-            sources/runetfreedom-geosite.dat \
-            "Chocolate4U" \
-            sources/chocolate4u-geoip.dat \
-            sources/chocolate4u-geosite.dat
-
-          test -s source-analysis.md
-
-      - name: Analyze MetaCubeX GeoSite contribution
-        if: env.SOURCES_CHANGED == 'true'
-        run: |
-          "$RUNNER_TEMP/analyze-sources" \
-            metacubex-analysis.md \
-            "Loyalsoldier" \
-            sources/loyalsoldier-geoip.dat \
-            sources/loyalsoldier-geosite.dat \
-            "ZKeen" \
-            sources/zkeen-geoip.dat \
-            sources/zkeen-geosite.dat \
-            "RunetFreedom" \
-            sources/runetfreedom-geoip.dat \
-            sources/runetfreedom-geosite.dat \
-            "Chocolate4U" \
-            sources/chocolate4u-geoip.dat \
-            sources/chocolate4u-geosite.dat \
-            "MetaCubeX-GeoSite" \
-            sources/loyalsoldier-geoip.dat \
-            sources/metacubex-geosite.dat
-
-          test -s metacubex-analysis.md
 
       - name: Clone v2fly GeoIP compiler
         if: env.SOURCES_CHANGED == 'true'
@@ -383,8 +330,6 @@ jobs:
           cp output/geosite.dat pages/geosite.dat
           cp output/geoip.dat.sha256sum pages/geoip.dat.sha256sum
           cp output/geosite.dat.sha256sum pages/geosite.dat.sha256sum
-          cp source-analysis.md pages/source-analysis.md
-          cp metacubex-analysis.md pages/metacubex-analysis.md
 
           cat > pages/index.html <<'EOF'
           <!doctype html>
@@ -404,8 +349,6 @@ jobs:
               <li><a href="geosite.dat">geosite.dat</a></li>
               <li><a href="geoip.dat.sha256sum">geoip.dat.sha256sum</a></li>
               <li><a href="geosite.dat.sha256sum">geosite.dat.sha256sum</a></li>
-              <li><a href="source-analysis.md">source-analysis.md</a></li>
-              <li><a href="metacubex-analysis.md">metacubex-analysis.md</a></li>
             </ul>
           </body>
           </html>
@@ -481,8 +424,6 @@ jobs:
             output/geosite.dat \
             output/geosite.dat.sha256sum \
             sources.sha256 \
-            source-analysis.md \
-            metacubex-analysis.md \
             --title "Liquid VPN Rules $RELEASE_TAG" \
             --latest \
             --notes "Automated merged VPN routing databases.
